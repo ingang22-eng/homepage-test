@@ -170,6 +170,7 @@ const SECTION_LABEL = {
   'HALF-3': '하프 3회'
 };
 const tm2No = it => (it && /^HALF-/.test(String(it.section || '')) ? String(it.section).slice(5) + '회 ' : '') + (it ? it.no : '');
+const tm2KindLabel = k => k === '데일리테스트' ? '데일리 테스트' : String(k || '');
 const LIVE = true;
 const API_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/api';   /* 2.0 — Supabase 서버 함수 */
 const ADMIN_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/admin';   /* 2.0 — 관리자 화면이 부르는 서버 함수 */
@@ -592,7 +593,7 @@ function WeekGrid({
       onClick: () => onSelect && onSelect(w.week)
     }, React.createElement("div", {
       className: "n"
-    }, w.week, "회차", slot === 'daily' && w.half ? ' · 하프' : ''), React.createElement("div", {
+    }, w.week, "회차", slot === 'daily' && w.type === 'half' ? ' · 하프' : ''), React.createElement("div", {
       className: "v",
       style: s.exempt && !s.submitted ? { fontSize: 12, color: 'var(--mute)' } : undefined
     }, s.submitted ? s.score : s.exempt ? '없음' : '–'));
@@ -1524,11 +1525,11 @@ function PageMyPage({
     className: "card-t"
   }, "회차별 기록"), React.createElement("div", {
     style: {
-      width: 260,
-      maxWidth: '50%'
+      width: weeks.some(w => w.h1 && !w.h1.exempt && !w.h1.locked) ? 460 : 260,
+      maxWidth: weeks.some(w => w.h1 && !w.h1.exempt && !w.h1.locked) ? '100%' : '50%'
     }
   }, React.createElement(Tabs, {
-    items: [['assign', '과제물'], ['daily', weeks.some(w => w.half) ? '데일리 · 하프' : '데일리 테스트']],
+    items: [['assign', '과제물'], ['daily', '데일리 테스트']].concat([1, 2, 3].filter(r => weeks.some(w => w['h' + r] && !w['h' + r].exempt && !w['h' + r].locked)).map(r => ['h' + r, '하프 ' + r + '회'])),
     value: tab,
     onChange: k => {
       setTab(k);
@@ -1552,7 +1553,7 @@ function PageMyPage({
       fontWeight: 800,
       marginBottom: 10
     }
-  }, sel.week, "회차 · ", tab === 'assign' ? '과제물' : sel.half ? '하프모의고사' : '데일리 테스트'), cur.submitted ? React.createElement("div", {
+  }, sel.week, "회차 · ", tab === 'assign' ? '과제물' : tab === 'daily' ? '데일리 테스트' : '하프모의고사 ' + tab.slice(1) + '회'), cur.submitted ? React.createElement("div", {
     className: "grid g4 keep"
   }, React.createElement(Kpi, {
     label: "내 점수",
@@ -1585,10 +1586,11 @@ function PageMyPage({
       color: 'var(--sub)',
       fontSize: 13.5
     }
-  }, cur.exempt ? (tab === 'assign' ? '이번 회차는 과제물이 없습니다.' : sel.half ? '하프모의고사가 아직 등록되지 않았습니다.' : '이번 회차는 테스트가 없습니다.') : "아직 제출하지 않았습니다.", !cur.exempt && cur.hasItems === false && tab === 'daily' ? ' (이 회차는 테스트가 없습니다)' : ''), !cur.exempt && (tab === 'assign' || cur.hasItems) && React.createElement(Btn, {
+  }, cur.exempt ? (tab === 'assign' ? '이번 회차는 과제물이 없습니다.' : tab === 'daily' ? '이번 회차는 데일리 테스트가 없습니다.' : '이번 회차에는 하프모의고사 ' + tab.slice(1) + '회가 없습니다.') : "아직 제출하지 않았습니다.", !cur.exempt && cur.hasItems === false && tab === 'daily' ? ' (이 회차는 테스트가 없습니다)' : ''), !cur.exempt && (tab === 'assign' || cur.hasItems) && React.createElement(Btn, {
     size: "s",
     onClick: () => go(tab === 'assign' ? 'assignment' : 'dailytest', {
-      week: sel.week
+      week: sel.week,
+      kind: tab === 'daily' ? '데일리테스트' : tab === 'assign' ? '' : '하프모의고사 ' + tab.slice(1) + '회'
     })
   }, "지금 제출하기")), cur.submitted && React.createElement("div", {
     style: {
@@ -1610,7 +1612,8 @@ function PageMyPage({
     v: "g",
     size: "s",
     onClick: () => go(tab === 'assign' ? 'assignment' : 'dailytest', {
-      week: sel.week
+      week: sel.week,
+      kind: tab === 'daily' ? '데일리테스트' : tab === 'assign' ? '' : '하프모의고사 ' + tab.slice(1) + '회'
     })
   }, "다시 제출")))), React.createElement("div", {
     className: "card",
@@ -1738,7 +1741,7 @@ function PageMyPage({
       fontWeight: 800,
       fontSize: 14
     }
-  }, n.week, "회차 ", n.half ? '하프모의고사' : n.kind), React.createElement("span", {
+  }, n.week, "회차 ", n.kind), React.createElement("span", {
     style: {
       display: 'block',
       fontSize: 11.5,
@@ -1824,7 +1827,7 @@ function PageReport({
     style: {
       marginBottom: 14
     }
-  }, [['과제물', (d.now || {}).assign], [d.half ? '하프모의고사' : '데일리 테스트', (d.now || {}).daily]].map(([t, x]) => React.createElement("div", {
+  }, [['과제물', (d.now || {}).assign], ['데일리 테스트', (d.now || {}).daily]].concat((d.halfRounds || []).map(r => ['하프모의고사 ' + r + '회', (d.now || {})['h' + r]])).map(([t, x]) => React.createElement("div", {
     className: "card",
     key: t
   }, React.createElement("div", {
@@ -1909,7 +1912,7 @@ function PageReport({
         React.createElement("td", { style: { color: 'var(--sub)' } }, g.ok, " / ", g.n),
         React.createElement("td", null, React.createElement("span", { className: 'tag ' + (g.rate === null ? 't-gy' : g.rate >= 80 ? 't-ok' : g.rate >= 50 ? 't-wa' : 't-no') }, pct(g.rate))),
         React.createElement("td", { style: { color: 'var(--sub)' } }, pct(g.classRate)))))))),
-  [['이번 회차 과제물 문항별', d.detail.assign], [d.half ? '이번 회차 하프모의고사 문항별' : '이번 회차 데일리 테스트 문항별', d.detail.daily]].map(([t, list]) => list && list.length ? React.createElement("div", {
+  [['이번 회차 과제물 문항별', d.detail.assign], ['이번 회차 데일리 테스트 문항별', d.detail.daily]].concat((d.halfRounds || []).map(r => ['이번 회차 하프모의고사 ' + r + '회 문항별', d.detail['h' + r]])).map(([t, list]) => list && list.length ? React.createElement("div", {
     className: "card",
     style: {
       marginBottom: 14
@@ -2262,6 +2265,7 @@ function PageDailyTest({
   maxSession
 }) {
   const [week, setWeek] = useState(arg && arg.week ? arg.week : 1);
+  const [tkind, setTkind] = useState(arg && arg.kind ? arg.kind : '');
   const [form, setForm] = useState(null);
   const [err, setErr] = useState('');
   const [ans, setAns] = useState({});
@@ -2275,14 +2279,11 @@ function PageDailyTest({
     api('getDailyTestForm', {
       name: user.name,
       sPhone: user.sPhone,
-      week
+      week,
+      kind: tkind
     }).then(setForm).catch(e => setErr(e.message));
-  }, [user, week]);
-  const tm2All = form && Array.isArray(form.items) ? form.items : [];
-  const tm2Secs = Array.from(new Set(tm2All.map(it => String(it.section || '')).filter(x => /^HALF-/.test(x)))).sort();
-  const [tm2Sec, setTm2Sec] = useState('');
-  const tm2Cur = tm2Secs.length ? (tm2Secs.indexOf(tm2Sec) >= 0 ? tm2Sec : tm2Secs[0]) : '';
-  const items = tm2Cur ? tm2All.filter(it => it.section === tm2Cur) : tm2All;
+  }, [user, week, tkind]);
+  const items = form && Array.isArray(form.items) ? form.items : [];
   const filled = items.filter(it => ans[it.itemId]).length;
   const submit = async () => {
     if (!form) return;
@@ -2298,6 +2299,7 @@ function PageDailyTest({
         name: user.name,
         sPhone: user.sPhone,
         week,
+        kind: form.kind || '데일리테스트',
         answers: list
       });
       setDone(r);
@@ -2313,22 +2315,38 @@ function PageDailyTest({
     className: "shell page"
   }, React.createElement(SectionHead, {
     label: form && form.half ? "Half Mock Test" : "Daily Test",
-    title: form && form.half ? "하프모의고사" : "데일리 테스트",
-    desc: form && form.half ? "하프모의고사 답을 1회부터 차례로 고르고 제출하면 바로 채점됩니다. 틀린 문항은 오답노트로 만들어집니다." : "답을 고르고 제출하면 바로 채점됩니다.",
+    title: form && form.half ? tm2KindLabel(form.kind) : "데일리 테스트",
+    desc: form && form.half ? "끝난 회만 골라서 입력하고 제출하세요. 회마다 따로 채점되고, 틀린 문항은 바로 오답노트로 만들어집니다." : "답을 고르고 제출하면 바로 채점됩니다.",
     right: React.createElement("div", {
+      style: {
+        display: 'flex',
+        gap: 8,
+        flexWrap: 'wrap',
+        justifyContent: 'flex-end'
+      }
+    }, React.createElement("div", {
       style: {
         width: 150
       }
     }, React.createElement(Sel, {
       value: String(week),
-      onChange: v => setWeek(Number(v)),
+      onChange: v => { setTkind(''); setWeek(Number(v)); },
       options: weeks
-    }))
+    })), form && Array.isArray(form.kinds) && (form.kinds.length > 1 || form.half) && React.createElement("div", {
+      id: "tm2-test-kind",
+      style: {
+        width: 170
+      }
+    }, React.createElement(Sel, {
+      value: form.kind,
+      onChange: v => setTkind(v),
+      options: form.kinds.map(k => [k, tm2KindLabel(k)])
+    })))
   }), err && React.createElement("div", {
     className: "card"
   }, React.createElement(Empty, null, err)), !err && !form && React.createElement(Loading, null), form && !form.registered && !done && React.createElement("div", {
     className: "card"
-  }, React.createElement(Empty, null, week, "회차 데일리 테스트(하프모의고사)는 아직 등록되지 않았습니다.", React.createElement("br", null), "다른 회차를 선택해 주세요.")), done && React.createElement(React.Fragment, null, React.createElement("div", {
+  }, React.createElement(Empty, null, week, "회차 ", tm2KindLabel(form.kind || '데일리테스트'), "는 아직 등록되지 않았습니다.", React.createElement("br", null), "다른 회차를 선택해 주세요.")), done && React.createElement(React.Fragment, null, React.createElement("div", {
     className: "card",
     style: {
       marginBottom: 14,
@@ -2356,7 +2374,7 @@ function PageDailyTest({
       fontSize: 13.5,
       opacity: .88
     }
-  }, done.total, "문항 중 ", done.correct, "개 정답 · ", week, "회차"), React.createElement("div", {
+  }, done.total, "문항 중 ", done.correct, "개 정답 · ", week, "회차", form && form.half ? ' ' + tm2KindLabel(form.kind) : ''), React.createElement("div", {
     style: {
       marginTop: 16,
       display: 'flex',
@@ -2411,18 +2429,7 @@ function PageDailyTest({
       color: 'var(--navy)',
       fontWeight: 600
     }
-  }, "이미 ", String(form.already.at).slice(0, 10), "에 응시했습니다 (", form.already.score, "점). 다시 제출하면 최신 기록으로 바뀝니다.")), tm2Secs.length > 0 && React.createElement("div", {
-    id: "tm2-half-pick",
-    className: "card pad-s",
-    style: { marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }
-  }, React.createElement("b", { style: { fontSize: 14, marginRight: 4 } }, "회 선택"), tm2Secs.map(x => React.createElement(Btn, {
-    key: x,
-    v: x === tm2Cur ? undefined : 'o',
-    size: "s",
-    onClick: () => { setTm2Sec(x); setAns({}); }
-  }, x.slice(5) + '회')), React.createElement("span", {
-    style: { fontSize: 12.5, color: 'var(--sub)', flexBasis: '100%' }
-  }, "끝난 회만 골라서 입력하고 제출하세요. 회마다 따로 채점되고 틀린 문항은 오답노트로 만들어집니다.")), React.createElement(DtGuide, {
+  }, "이미 ", String(form.already.at).slice(0, 10), "에 응시했습니다 (", form.already.score, "점). 다시 제출하면 최신 기록으로 바뀝니다.")), React.createElement(DtGuide, {
     items: items
   }), React.createElement("div", {
     className: "card",
@@ -2433,7 +2440,7 @@ function PageDailyTest({
     className: "card-h"
   }, React.createElement("div", {
     className: "card-t"
-  }, tm2Cur ? '하프모의고사 ' + tm2Cur.slice(5) + '회 답안 입력' : "답안 입력"), React.createElement("span", {
+  }, "답안 입력"), React.createElement("span", {
     className: "tag t-gy"
   }, filled, " / ", items.length)), items.map(it => React.createElement("div", {
     className: "qrow",
@@ -3483,7 +3490,7 @@ function AdmBoard({
   }, React.createElement(Sel, {
     value: kind,
     onChange: setKind,
-    options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트']]
+    options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트'], ['하프모의고사 1회', '하프모의고사 1회'], ['하프모의고사 2회', '하프모의고사 2회'], ['하프모의고사 3회', '하프모의고사 3회']]
   })), React.createElement("div", {
     style: {
       display: 'flex',
@@ -3888,7 +3895,7 @@ function AdmNotes({
   }, React.createElement(Sel, {
     value: kind,
     onChange: setKind,
-    options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트']]
+    options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트'], ['하프모의고사 1회', '하프모의고사 1회'], ['하프모의고사 2회', '하프모의고사 2회'], ['하프모의고사 3회', '하프모의고사 3회']]
   })), React.createElement("div", {
     style: {
       display: 'flex',
@@ -4951,7 +4958,7 @@ function AdmItems({
   }, React.createElement(Sel, {
     value: kind,
     onChange: setKind,
-    options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트']]
+    options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트'], ['하프모의고사 1회', '하프모의고사 1회'], ['하프모의고사 2회', '하프모의고사 2회'], ['하프모의고사 3회', '하프모의고사 3회']]
   })), React.createElement("div", {
     style: {
       display: 'flex',
@@ -6137,10 +6144,10 @@ function AdmInquiry({
     }
   }, q.content))));
 }
-function TM2ClearSub({ cls, kind, week, name, toast, onDone, half }) {
+function TM2ClearSub({ cls, kind, week, name, toast, onDone }) {
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
-  const label = half ? '하프모의고사' : kind === '데일리테스트' ? '데일리 테스트' : '과제물';
+  const label = /^하프/.test(kind) ? kind : kind === '데일리테스트' ? '데일리 테스트' : '과제물';
   const go = async () => {
     setBusy(true);
     try {
@@ -6178,8 +6185,8 @@ function AdmEntry({
   const [wrong, setWr] = useState({});
   const [busy, setBusy] = useState(false);
   const [save, setSave] = useState(false);
-  const half = kind === '하프모의고사';
-  const daily = kind === '데일리테스트' || half;
+  const half = /^하프/.test(kind);
+  const daily = kind !== '과제물';
   const load = useCallback(() => {
     if (!cls) return;
     setBusy(true);
@@ -6191,17 +6198,16 @@ function AdmEntry({
     setWr({});
     api(daily ? 'adminDailyBoard' : 'adminAssignBoard', {
       className: cls,
-      week
+      week,
+      kind
     }).then(setD).catch(e => toast(e.message, 'err')).finally(() => setBusy(false));
-  }, [cls, week, daily, toast]);
+  }, [cls, week, daily, kind, toast]);
   useEffect(load, [load]);
   const items = d && Array.isArray(d.items) ? d.items : [];
   const sections = d && Array.isArray(d.sections) ? d.sections : [];
   const studs = d && Array.isArray(d.students) ? d.students : [];
   const cur = studs.find(s => s.name === who) || null;
   const allItems = daily ? items : sections.reduce((a, s) => a.concat(s.items), []);
-  const tm2HalfWk = items.some(it => /^HALF-/.test(String(it.section || '')));
-  const tm2Mis = !d || !d.registered || !daily ? null : half && !tm2HalfWk ? [week + '회차는 하프모의고사 회차가 아닙니다. 이 회차는 데일리 테스트입니다.', '데일리테스트', '데일리 테스트로 바꾸기'] : !half && tm2HalfWk ? [week + '회차는 하프모의고사 회차입니다.', '하프모의고사', '하프모의고사로 바꾸기'] : null;
   const pick = name => {
     const s = studs.find(x => x.name === name);
     setWho(name);
@@ -6262,6 +6268,7 @@ function AdmEntry({
           className: cls,
           name: who,
           week,
+          kind,
           answers: payload
         });
       } else {
@@ -6311,7 +6318,7 @@ function AdmEntry({
   }, React.createElement(Sel, {
     value: kind,
     onChange: setKind,
-    options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트'], ['하프모의고사', '하프모의고사']]
+    options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트'], ['하프모의고사 1회', '하프모의고사 1회'], ['하프모의고사 2회', '하프모의고사 2회'], ['하프모의고사 3회', '하프모의고사 3회']]
   })), React.createElement(WeekPick, {
     max: maxSession,
     value: week,
@@ -6330,13 +6337,7 @@ function AdmEntry({
   }, React.createElement(Icon, {
     n: "refresh",
     s: 15
-  }), " 불러오기"))), busy && React.createElement(Loading, null), d && !d.registered && daily && React.createElement(Empty, null, week + "회차 " + (half ? "하프모의고사" : "데일리 테스트") + " 문항이 아직 등록되지 않았습니다. 문항을 먼저 등록해 주세요."), tm2Mis && React.createElement("div", {
-    id: "tm2-entry-mis",
-    className: "card pad",
-    style: { textAlign: 'center', lineHeight: 1.8, fontSize: 14 }
-  }, React.createElement("div", { style: { fontWeight: 700, marginBottom: 10 } }, tm2Mis[0], " 구분을 바꿔 주세요."), React.createElement(Btn, {
-    onClick: () => setKind(tm2Mis[1])
-  }, tm2Mis[2])), d && (d.registered || !daily) && !tm2Mis && React.createElement("div", {
+  }), " 불러오기"))), busy && React.createElement(Loading, null), d && !d.registered && daily && React.createElement(Empty, null, week + "회차 " + tm2KindLabel(kind) + " 문항이 아직 등록되지 않았습니다. 문항을 먼저 등록해 주세요."), d && (d.registered || !daily) && React.createElement("div", {
     className: "grid",
     style: {
       gridTemplateColumns: '300px minmax(0,1fr)'
@@ -6391,8 +6392,7 @@ function AdmEntry({
   }, "이미 ", String(cur.done.at).slice(0, 10), "에 ", cur.done.score, "점 (", cur.done.correct, "/", cur.done.total, ")으로 들어가 있습니다. 다시 저장하면 최신 기록으로 바뀝니다."), React.createElement(TM2ClearSub, {
     key: [cls, kind, week, who].join('|'),
     cls: cls,
-    kind: daily ? '데일리테스트' : kind,
-    half: half,
+    kind: kind,
     week: week,
     name: who,
     toast: toast,
@@ -6403,7 +6403,7 @@ function AdmEntry({
     className: "card-h"
   }, React.createElement("div", {
     className: "card-t"
-  }, who, " · ", week, "회차 ", half ? "하프모의고사 " : "", "답안"), React.createElement("span", {
+  }, who, " · ", week, "회차 ", half ? kind + " " : "", "답안"), React.createElement("span", {
     className: "tag t-gy"
   }, filled, " / ", items.length)), React.createElement("div", {
     className: "grid g2",
@@ -6417,7 +6417,7 @@ function AdmEntry({
     className: "inp mono",
     value: bulk,
     onChange: e => setBulk(e.target.value),
-    placeholder: half ? "예) 4 4 2 2 4 ...  (1회 1번부터 마지막 회 마지막 번호까지 이어서)" : "예) 1 2 3 4 5 1 2 ...  (O/X 는 O=1 · X=2, 스스로 채점은 맞음=1 · 틀림=2)"
+    placeholder: half ? "예) 4 4 2 2 4 ...  (" + kind + " 1번부터 번호 순서대로)" : "예) 1 2 3 4 5 1 2 ...  (O/X 는 O=1 · X=2, 스스로 채점은 맞음=1 · 틀림=2)"
   })), React.createElement(Btn, {
     v: "o",
     onClick: fillDaily
@@ -7940,7 +7940,7 @@ function Tm2Notes({ classes, maxSession, toast }) {
     if (!cls) return;
     setBusy(true);
     setD(null);
-    api('adminNoteBoard', { className: cls, week, kind: kind === '하프모의고사' ? '데일리테스트' : kind }).then(setD).catch(e => toast(e.message, 'err')).finally(() => setBusy(false));
+    api('adminNoteBoard', { className: cls, week, kind }).then(setD).catch(e => toast(e.message, 'err')).finally(() => setBusy(false));
   }, [cls, week, kind, toast]);
   useEffect(load, [load]);
   const studs = d && Array.isArray(d.students) ? d.students : [];
@@ -7986,7 +7986,7 @@ function Tm2Notes({ classes, maxSession, toast }) {
     h("div", { className: "grid g4", style: { marginBottom: 14 } },
       h(ClassPick, { classes: classes, value: cls, onChange: setCls }),
       h(WeekPick, { max: maxSession, value: week, onChange: setWeek }),
-      h(Field, { label: "구분" }, h(Sel, { value: kind, onChange: setKind, options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트'], ['하프모의고사', '하프모의고사']] })),
+      h(Field, { label: "구분" }, h(Sel, { value: kind, onChange: setKind, options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트'], ['하프모의고사 1회', '하프모의고사 1회'], ['하프모의고사 2회', '하프모의고사 2회'], ['하프모의고사 3회', '하프모의고사 3회']] })),
       h("div", { style: { display: 'flex', alignItems: 'flex-end', gap: 8 } },
         h(Btn, { v: "o", full: true, busy: busy, onClick: load }, h(Icon, { n: "refresh", s: 15 }), " 불러오기"))),
     busy && !d && h(Loading, null),
@@ -8898,7 +8898,7 @@ function AdmReport({
   }, React.createElement(Icon, {
     n: "dl",
     s: 13
-  }), " ", n.week, "회차 ", n.kind === '데일리테스트' ? (n.half ? '하프' : '데일리') : '과제물')))), React.createElement("div", null, React.createElement("div", {
+  }), " ", n.week, "회차 ", n.kind === '데일리테스트' ? '데일리' : /^하프/.test(String(n.kind)) ? String(n.kind).replace('하프모의고사 ', '하프 ') : '과제물')))), React.createElement("div", null, React.createElement("div", {
     style: {
       fontSize: 13,
       fontWeight: 800,
