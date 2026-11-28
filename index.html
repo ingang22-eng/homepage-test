@@ -2278,7 +2278,11 @@ function PageDailyTest({
       week
     }).then(setForm).catch(e => setErr(e.message));
   }, [user, week]);
-  const items = form && Array.isArray(form.items) ? form.items : [];
+  const tm2All = form && Array.isArray(form.items) ? form.items : [];
+  const tm2Secs = Array.from(new Set(tm2All.map(it => String(it.section || '')).filter(x => /^HALF-/.test(x)))).sort();
+  const [tm2Sec, setTm2Sec] = useState('');
+  const tm2Cur = tm2Secs.length ? (tm2Secs.indexOf(tm2Sec) >= 0 ? tm2Sec : tm2Secs[0]) : '';
+  const items = tm2Cur ? tm2All.filter(it => it.section === tm2Cur) : tm2All;
   const filled = items.filter(it => ans[it.itemId]).length;
   const submit = async () => {
     if (!form) return;
@@ -2407,7 +2411,18 @@ function PageDailyTest({
       color: 'var(--navy)',
       fontWeight: 600
     }
-  }, "이미 ", String(form.already.at).slice(0, 10), "에 응시했습니다 (", form.already.score, "점). 다시 제출하면 최신 기록으로 바뀝니다.")), React.createElement(DtGuide, {
+  }, "이미 ", String(form.already.at).slice(0, 10), "에 응시했습니다 (", form.already.score, "점). 다시 제출하면 최신 기록으로 바뀝니다.")), tm2Secs.length > 0 && React.createElement("div", {
+    id: "tm2-half-pick",
+    className: "card pad-s",
+    style: { marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }
+  }, React.createElement("b", { style: { fontSize: 14, marginRight: 4 } }, "회 선택"), tm2Secs.map(x => React.createElement(Btn, {
+    key: x,
+    v: x === tm2Cur ? undefined : 'o',
+    size: "s",
+    onClick: () => { setTm2Sec(x); setAns({}); }
+  }, x.slice(5) + '회')), React.createElement("span", {
+    style: { fontSize: 12.5, color: 'var(--sub)', flexBasis: '100%' }
+  }, "끝난 회만 골라서 입력하고 제출하세요. 회마다 따로 채점되고 틀린 문항은 오답노트로 만들어집니다.")), React.createElement(DtGuide, {
     items: items
   }), React.createElement("div", {
     className: "card",
@@ -2418,7 +2433,7 @@ function PageDailyTest({
     className: "card-h"
   }, React.createElement("div", {
     className: "card-t"
-  }, "답안 입력"), React.createElement("span", {
+  }, tm2Cur ? '하프모의고사 ' + tm2Cur.slice(5) + '회 답안 입력' : "답안 입력"), React.createElement("span", {
     className: "tag t-gy"
   }, filled, " / ", items.length)), items.map(it => React.createElement("div", {
     className: "qrow",
@@ -6122,10 +6137,10 @@ function AdmInquiry({
     }
   }, q.content))));
 }
-function TM2ClearSub({ cls, kind, week, name, toast, onDone }) {
+function TM2ClearSub({ cls, kind, week, name, toast, onDone, half }) {
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
-  const label = kind === '데일리테스트' ? '데일리 테스트' : '과제물';
+  const label = half ? '하프모의고사' : kind === '데일리테스트' ? '데일리 테스트' : '과제물';
   const go = async () => {
     setBusy(true);
     try {
@@ -6163,7 +6178,8 @@ function AdmEntry({
   const [wrong, setWr] = useState({});
   const [busy, setBusy] = useState(false);
   const [save, setSave] = useState(false);
-  const daily = kind === '데일리테스트';
+  const half = kind === '하프모의고사';
+  const daily = kind === '데일리테스트' || half;
   const load = useCallback(() => {
     if (!cls) return;
     setBusy(true);
@@ -6184,6 +6200,8 @@ function AdmEntry({
   const studs = d && Array.isArray(d.students) ? d.students : [];
   const cur = studs.find(s => s.name === who) || null;
   const allItems = daily ? items : sections.reduce((a, s) => a.concat(s.items), []);
+  const tm2HalfWk = items.some(it => /^HALF-/.test(String(it.section || '')));
+  const tm2Mis = !d || !d.registered || !daily ? null : half && !tm2HalfWk ? [week + '회차는 하프모의고사 회차가 아닙니다. 이 회차는 데일리 테스트입니다.', '데일리테스트', '데일리 테스트로 바꾸기'] : !half && tm2HalfWk ? [week + '회차는 하프모의고사 회차입니다.', '하프모의고사', '하프모의고사로 바꾸기'] : null;
   const pick = name => {
     const s = studs.find(x => x.name === name);
     setWho(name);
@@ -6279,7 +6297,7 @@ function AdmEntry({
       color: 'var(--sub)',
       lineHeight: 1.75
     }
-  }, "종이로 받은 과제물·데일리테스트를 ", React.createElement("b", null, "관리자가 학생 대신"), " 넣어 줍니다. 채점은 학생이 직접 제출할 때와 같은 방식으로 처리되고, 제출 현황·성적표·오답노트에 그대로 반영됩니다.")), React.createElement("div", {
+  }, "종이로 받은 과제물·데일리테스트·하프모의고사를 ", React.createElement("b", null, "관리자가 학생 대신"), " 넣어 줍니다. 채점은 학생이 직접 제출할 때와 같은 방식으로 처리되고, 제출 현황·성적표·오답노트에 그대로 반영됩니다.")), React.createElement("div", {
     className: "grid g4",
     style: {
       marginBottom: 14
@@ -6293,7 +6311,7 @@ function AdmEntry({
   }, React.createElement(Sel, {
     value: kind,
     onChange: setKind,
-    options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트']]
+    options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트'], ['하프모의고사', '하프모의고사']]
   })), React.createElement(WeekPick, {
     max: maxSession,
     value: week,
@@ -6312,7 +6330,13 @@ function AdmEntry({
   }, React.createElement(Icon, {
     n: "refresh",
     s: 15
-  }), " 불러오기"))), busy && React.createElement(Loading, null), d && !d.registered && daily && React.createElement(Empty, null, "이 회차의 데일리테스트 문항이 아직 등록되지 않았습니다. 문항을 먼저 등록해 주세요."), d && (d.registered || !daily) && React.createElement("div", {
+  }), " 불러오기"))), busy && React.createElement(Loading, null), d && !d.registered && daily && React.createElement(Empty, null, week + "회차 " + (half ? "하프모의고사" : "데일리 테스트") + " 문항이 아직 등록되지 않았습니다. 문항을 먼저 등록해 주세요."), tm2Mis && React.createElement("div", {
+    id: "tm2-entry-mis",
+    className: "card pad",
+    style: { textAlign: 'center', lineHeight: 1.8, fontSize: 14 }
+  }, React.createElement("div", { style: { fontWeight: 700, marginBottom: 10 } }, tm2Mis[0], " 구분을 바꿔 주세요."), React.createElement(Btn, {
+    onClick: () => setKind(tm2Mis[1])
+  }, tm2Mis[2])), d && (d.registered || !daily) && !tm2Mis && React.createElement("div", {
     className: "grid",
     style: {
       gridTemplateColumns: '300px minmax(0,1fr)'
@@ -6367,7 +6391,8 @@ function AdmEntry({
   }, "이미 ", String(cur.done.at).slice(0, 10), "에 ", cur.done.score, "점 (", cur.done.correct, "/", cur.done.total, ")으로 들어가 있습니다. 다시 저장하면 최신 기록으로 바뀝니다."), React.createElement(TM2ClearSub, {
     key: [cls, kind, week, who].join('|'),
     cls: cls,
-    kind: kind,
+    kind: daily ? '데일리테스트' : kind,
+    half: half,
     week: week,
     name: who,
     toast: toast,
@@ -6378,7 +6403,7 @@ function AdmEntry({
     className: "card-h"
   }, React.createElement("div", {
     className: "card-t"
-  }, who, " · ", week, "회차 답안"), React.createElement("span", {
+  }, who, " · ", week, "회차 ", half ? "하프모의고사 " : "", "답안"), React.createElement("span", {
     className: "tag t-gy"
   }, filled, " / ", items.length)), React.createElement("div", {
     className: "grid g2",
@@ -6392,7 +6417,7 @@ function AdmEntry({
     className: "inp mono",
     value: bulk,
     onChange: e => setBulk(e.target.value),
-    placeholder: "예) 1 2 3 4 5 1 2 ...  (O/X 는 O=1 · X=2, 스스로 채점은 맞음=1 · 틀림=2)"
+    placeholder: half ? "예) 4 4 2 2 4 ...  (1회 1번부터 마지막 회 마지막 번호까지 이어서)" : "예) 1 2 3 4 5 1 2 ...  (O/X 는 O=1 · X=2, 스스로 채점은 맞음=1 · 틀림=2)"
   })), React.createElement(Btn, {
     v: "o",
     onClick: fillDaily
@@ -7915,7 +7940,7 @@ function Tm2Notes({ classes, maxSession, toast }) {
     if (!cls) return;
     setBusy(true);
     setD(null);
-    api('adminNoteBoard', { className: cls, week, kind }).then(setD).catch(e => toast(e.message, 'err')).finally(() => setBusy(false));
+    api('adminNoteBoard', { className: cls, week, kind: kind === '하프모의고사' ? '데일리테스트' : kind }).then(setD).catch(e => toast(e.message, 'err')).finally(() => setBusy(false));
   }, [cls, week, kind, toast]);
   useEffect(load, [load]);
   const studs = d && Array.isArray(d.students) ? d.students : [];
@@ -7961,7 +7986,7 @@ function Tm2Notes({ classes, maxSession, toast }) {
     h("div", { className: "grid g4", style: { marginBottom: 14 } },
       h(ClassPick, { classes: classes, value: cls, onChange: setCls }),
       h(WeekPick, { max: maxSession, value: week, onChange: setWeek }),
-      h(Field, { label: "구분" }, h(Sel, { value: kind, onChange: setKind, options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트']] })),
+      h(Field, { label: "구분" }, h(Sel, { value: kind, onChange: setKind, options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트'], ['하프모의고사', '하프모의고사']] })),
       h("div", { style: { display: 'flex', alignItems: 'flex-end', gap: 8 } },
         h(Btn, { v: "o", full: true, busy: busy, onClick: load }, h(Icon, { n: "refresh", s: 15 }), " 불러오기"))),
     busy && !d && h(Loading, null),
