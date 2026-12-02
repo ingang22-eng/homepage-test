@@ -169,7 +169,12 @@ const SECTION_LABEL = {
   'HALF-2': '하프 2회',
   'HALF-3': '하프 3회'
 };
-const tm2No = it => (it && /^HALF-/.test(String(it.section || '')) ? String(it.section).slice(5) + '회 ' : '') + (it ? it.no : '');
+/* (2026-12-02) 과제물 DAY-n 의 101 = 개념 OX 묶음 · 102 = 빈칸 채우기 묶음 (번호 없는 A·B 칸) */
+const tm2Q = n => +n === 101 ? 'OX' : +n === 102 ? '빈칸' : n;
+const tm2QNo = n => +n === 101 || +n === 102 ? tm2Q(n) : n + '번';
+const tm2No = it => (it && /^HALF-/.test(String(it.section || '')) ? String(it.section).slice(5) + '회 ' : '') + (it ? tm2Q(it.no) : '');
+const tm2NoBun = it => it && (+it.no === 101 || +it.no === 102) ? tm2No(it) : tm2No(it) + '번';
+const tm2WnFix = d => { (d && d.wrong || []).forEach(w => { w.title = String(w.title || '').replace(/\s+10([12])번$/, (m, k) => '  ' + (k === '1' ? '개념 OX' : '빈칸 채우기')); }); return d; };
 const tm2KindLabel = k => k === '데일리테스트' ? '데일리 테스트' : String(k || '');
 const LIVE = true;
 const API_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/api';   /* 2.0 — Supabase 서버 함수 */
@@ -1939,7 +1944,7 @@ function PageReport({
     style: {
       fontWeight: 700
     }
-  }, SECTION_LABEL[r.section] || r.section, " ", r.no), React.createElement("td", {
+  }, SECTION_LABEL[r.section] || r.section, " ", tm2Q(r.no)), React.createElement("td", {
     className: "l",
     style: {
       color: 'var(--sub)'
@@ -2216,7 +2221,7 @@ function PageAssignment({
       key: it.itemId
     }, React.createElement("div", {
       className: "qno"
-    }, it.no, "번"), React.createElement("div", {
+    }, tm2QNo(it.no)), React.createElement("div", {
       className: "qmeta"
     }, [it.unit, it.level && '난이도 ' + it.level].filter(Boolean).join(' · ')), React.createElement("div", {
       className: "ox"
@@ -2449,7 +2454,7 @@ function PageDailyTest({
     key: it.itemId
   }, React.createElement("div", {
     className: "qno"
-  }, tm2No(it), "번"), React.createElement("div", {
+  }, tm2NoBun(it)), React.createElement("div", {
     className: "qmeta"
   }, React.createElement(QTag, {
     qtype: it.qtype
@@ -5279,7 +5284,7 @@ function AdmItems({
     style: {
       fontWeight: 700
     }
-  }, SECTION_LABEL[it.section] || it.section), React.createElement("td", null, it.no), React.createElement("td", {
+  }, SECTION_LABEL[it.section] || it.section), React.createElement("td", null, tm2Q(it.no)), React.createElement("td", {
     className: "mono",
     style: {
       fontWeight: 700,
@@ -6638,7 +6643,7 @@ function AdmEntry({
     key: it.itemId
   }, React.createElement("div", {
     className: "qno"
-  }, tm2No(it), "번"), React.createElement("div", {
+  }, tm2NoBun(it)), React.createElement("div", {
     className: "qmeta"
   }, React.createElement(QTag, {
     qtype: it.qtype
@@ -6730,7 +6735,7 @@ function AdmEntry({
       key: it.itemId
     }, React.createElement("div", {
       className: "qno"
-    }, it.no, "번"), React.createElement("div", {
+    }, tm2QNo(it.no)), React.createElement("div", {
       className: "qmeta"
     }, [it.unit, it.level && '난이도 ' + it.level].filter(Boolean).join(' · ')), React.createElement("div", {
       className: "ox"
@@ -9052,7 +9057,7 @@ function AdmReport({
     style: {
       fontWeight: 700
     }
-  }, w.no || '–'), React.createElement("td", {
+  }, tm2Q(w.no) || '–'), React.createElement("td", {
     className: "l",
     style: {
       fontSize: 12,
@@ -9775,7 +9780,7 @@ function tm2Wrong() {
     const p = JSON.parse(await tm2Post(API_URL, { action: 'getWrongNote', token: tok }, 2));
     if (!p || !p.success || !p.data) return box('오답노트를 여는 중 문제가 생겼습니다', '잠시 뒤에 다시 열어 주세요.');
     if (!p.data.ok) return box(p.data.title, p.data.msg);
-    const d = p.data.data;
+    const d = tm2WnFix(p.data.data);
     const images = new Map();
     const want = d.wrong.filter(w => w.image);
     const lib = loadScript('wn.js?v=' + VER);
@@ -9831,7 +9836,7 @@ async function tm2WnMake(tok) {
   const p = JSON.parse(await tm2Post(API_URL, { action: 'getWrongNote', token: tok }, 2));
   if (!p || !p.success || !p.data) throw new Error('오답노트 내용을 받지 못했습니다.');
   if (!p.data.ok) return { ok: false, msg: p.data.msg || p.data.title || '' };
-  const d = p.data.data;
+  const d = tm2WnFix(p.data.data);
   const images = new Map();
   const want = d.wrong.filter(w => w.image);
   const [fonts] = await Promise.all([kit,
