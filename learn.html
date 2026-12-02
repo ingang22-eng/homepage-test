@@ -44,8 +44,10 @@
     })
     .then(function (j) {
       if (!j || !j.success || !j.data || typeof j.data.html !== 'string') { fail((j && j.message) || '페이지를 불러오지 못했습니다.'); return; }
-      var title = j.data.title;
-      document.open(); document.write(j.data.html); document.close();
+      var title = j.data.title, html = j.data.html;
+      /* (2026-12-02) 과제물 DAY-n 의 101 = 개념 OX 묶음 · 102 = 빈칸 채우기 묶음 — 성적표 '틀린 개념 모음' 문항 칸에 번호 대신 이름으로 */
+      if (URL_ === ADMIN_) html = html.replace(/(DAY-\d+) 10([12])(?=[,<])/g, function (m, d, k) { return d + ' ' + (k === '1' ? 'OX' : '빈칸'); });
+      document.open(); document.write(html); document.close();
       if (title) document.title = title;
     })
     .catch(function () { fail('페이지를 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 열어 주세요.'); });
