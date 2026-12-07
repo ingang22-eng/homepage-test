@@ -9764,7 +9764,7 @@ function tm2Wrong() {
   };
   document.title = '오답노트';
   box('오답노트를 만드는 중입니다', '잠시만 기다려 주세요. 처음 열 때는 조금 더 걸립니다.');
-  const VER = '4';
+  const VER = '5';
   const loadScript = src => new Promise((ok, no) => {
     const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = () => no(new Error('script'));
     document.head.appendChild(el);
@@ -9780,7 +9780,19 @@ function tm2Wrong() {
     const p = JSON.parse(await tm2Post(API_URL, { action: 'getWrongNote', token: tok }, 2));
     if (!p || !p.success || !p.data) return box('오답노트를 여는 중 문제가 생겼습니다', '잠시 뒤에 다시 열어 주세요.');
     if (!p.data.ok) return box(p.data.title, p.data.msg);
+    /* 변형 문항 (2026-12-07) — 틀린 문항 아래에 붙일 그림. 못 받으면 지금까지처럼 변형 없이 만든다. */
+    const tm2WnVar = async (tk, dd) => {
+      try {
+        const r = await fetch(API_URL.replace(/\/api$/, '/wn-variant'), { method: 'POST',
+          headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: tk }) });
+        if (!r.ok) return;
+        const v = await r.json();
+        if (!v || !v.ok || !v.byImage) return;
+        dd.wrong.forEach(w => { const k = w.image && w.image.key; if (k && v.byImage[k]) w.variant = v.byImage[k]; });
+      } catch (e) { /* 변형 없이 간다 */ }
+    };
     const d = tm2WnFix(p.data.data);
+    await tm2WnVar(tok, d);
     const images = new Map();
     const want = d.wrong.filter(w => w.image);
     const lib = loadScript('wn.js?v=' + VER);
@@ -9788,7 +9800,8 @@ function tm2Wrong() {
     const font = async t => { await lib; return window.TMNote.gunzip(Uint8Array.from(atob((await t).trim()), c => c.charCodeAt(0))); };
     const [, R, B] = await Promise.all([
       lib, font(raw('wn-font-r.txt')), font(raw('wn-font-b.txt')),
-      Promise.all(want.filter(w => w.image.url).map(async w => { const b = await grab(w.image.url); if (b) images.set(w.image.key, b); }))
+      Promise.all(want.filter(w => w.image.url).map(async w => { const b = await grab(w.image.url); if (b) images.set(w.image.key, b); })),
+      Promise.all(d.wrong.filter(w => w.variant && w.variant.url).map(async w => { const b = await grab(w.variant.url); if (b) images.set(w.variant.key, b); else w.variant = null; }))
     ]);
     const lost = want.filter(w => !images.has(w.image.key)).length;
     const t1 = Date.now();
@@ -9809,7 +9822,7 @@ function tm2Wrong() {
 }
 /* (2026-11-12 대표님) 관리자 오답노트 탭 — 학생마다 [PDF 받기], 반·회차 전체 [전체 받기].
    학생 화면(tm2Wrong)과 같은 재료(getWrongNote)·같은 짓기(wn.js)로 그 자리에서 만든다. 글꼴·짓는 코드는 한 번만 받는다. */
-const TM2_WN_VER = '4';
+const TM2_WN_VER = '5';
 let tm2WnKit = null;
 function tm2WnLoad() {
   if (tm2WnKit) return tm2WnKit;
@@ -9836,11 +9849,24 @@ async function tm2WnMake(tok) {
   const p = JSON.parse(await tm2Post(API_URL, { action: 'getWrongNote', token: tok }, 2));
   if (!p || !p.success || !p.data) throw new Error('오답노트 내용을 받지 못했습니다.');
   if (!p.data.ok) return { ok: false, msg: p.data.msg || p.data.title || '' };
+  /* 변형 문항 (2026-12-07) — 틀린 문항 아래에 붙일 그림. 못 받으면 지금까지처럼 변형 없이 만든다. */
+  const tm2WnVar = async (tk, dd) => {
+    try {
+      const r = await fetch(API_URL.replace(/\/api$/, '/wn-variant'), { method: 'POST',
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: tk }) });
+      if (!r.ok) return;
+      const v = await r.json();
+      if (!v || !v.ok || !v.byImage) return;
+      dd.wrong.forEach(w => { const k = w.image && w.image.key; if (k && v.byImage[k]) w.variant = v.byImage[k]; });
+    } catch (e) { /* 변형 없이 간다 */ }
+  };
   const d = tm2WnFix(p.data.data);
+  await tm2WnVar(tok, d);
   const images = new Map();
   const want = d.wrong.filter(w => w.image);
   const [fonts] = await Promise.all([kit,
-    Promise.all(want.filter(w => w.image.url).map(async w => { const b = await grab(w.image.url); if (b) images.set(w.image.key, b); }))]);
+    Promise.all(want.filter(w => w.image.url).map(async w => { const b = await grab(w.image.url); if (b) images.set(w.image.key, b); })),
+    Promise.all(d.wrong.filter(w => w.variant && w.variant.url).map(async w => { const b = await grab(w.variant.url); if (b) images.set(w.variant.key, b); else w.variant = null; }))]);
   const pdf = await window.TMNote.build(fonts, d, images);
   return { ok: true, pdf: pdf, name: p.data.fileName || (d.studentName + ' ' + d.week + '회차 ' + d.kind + ' 오답노트.pdf'),
     wrong: d.wrong.length, lost: want.filter(w => !images.has(w.image.key)).length };
