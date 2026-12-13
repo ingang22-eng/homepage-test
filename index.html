@@ -175,7 +175,7 @@ const tm2QNo = n => +n === 101 || +n === 102 ? tm2Q(n) : n + '번';
 const tm2No = it => (it && /^HALF-/.test(String(it.section || '')) ? String(it.section).slice(5) + '회 ' : '') + (it ? tm2Q(it.no) : '');
 const tm2NoBun = it => it && (+it.no === 101 || +it.no === 102) ? tm2No(it) : tm2No(it) + '번';
 const tm2WnFix = d => { (d && d.wrong || []).forEach(w => { w.title = String(w.title || '').replace(/\s+10([12])번$/, (m, k) => '  ' + (k === '1' ? '개념 OX' : '빈칸 채우기')); }); return d; };
-const tm2KindLabel = k => k === '데일리테스트' ? '데일리 테스트' : String(k || '');
+const tm2KindLabel = k => k === '데일리테스트' ? '데일리 테스트' : k === '데일리테스트 재시험' ? '데일리 테스트 재시험' : String(k || '');
 const LIVE = true;
 const API_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/api';   /* 2.0 — Supabase 서버 함수 */
 const ADMIN_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/admin';   /* 2.0 — 관리자 화면이 부르는 서버 함수 */
@@ -915,7 +915,7 @@ function PageClassTime({
 }
 function PageClassInfo() {
   const feats = ['평가 기준 정밀 분석으로 내신과 수능 점수 상승을 목표화', '문항 구조 해석 수업으로 문제를 보면 접근 방식이 자동으로 떠오르는 수준까지 훈련', '오개념·실수 패턴 추적 시스템을 통한 즉각 개선', '재미와 몰입을 유도하는 설명 방식으로 과학적 사고력 강화', '학생별 맞춤 진단 및 학습 동선 설계로 최적의 성장 곡선 확보'];
-  const mgmt = [['과제물 제출 · 자동 채점', ['매주 과제물 답안을 홈페이지에 입력', '제출 즉시 자동 채점, 틀린 문항 바로 확인', '주차별 과제물 중간 점검과 미제출 관리']], ['개별 오답노트 [블랙박스]', ['제출하면 틀린 문항만 모은 개인 오답노트 자동 생성', '단원·개념·유형·난이도·반 정답률까지 함께 표기', 'PDF 로 받아 다시 풀고 클리닉에서 확인']], ['데일리 테스트', ['매 수업 데일리 테스트, 제출 즉시 자동 채점', '누적 성적과 반 평균을 한눈에 확인', '60점 이하는 클리닉에서 재시험과 추가 설명']], ['회차별 성적표 · 알림톡', ['회차마다 성적표와 선생님 코멘트 제공', '단원별 약점과 문항별 정답률까지 분석', '카카오톡 채널 알림톡으로 학생·학부모에게 발송']], ['수업 영상 · 수업 노트', ['회차별 수업 영상을 홈페이지에서 다시 보기', '수업 내용을 정리한 수업 노트 제공', '결석·복습 때 영상과 노트로 진도 보충']], ['클리닉 · 월말 평가', ['개별 클리닉을 홈페이지에서 바로 신청', '질문 해결과 추가 문항 풀이까지 1:1 로 확인', '매달 월말 평가로 한 달의 학습을 정리']]];
+  const mgmt = [['과제물 제출 · 자동 채점', ['매주 과제물 답안을 홈페이지에 입력', '제출 즉시 자동 채점, 틀린 문항 바로 확인', '주차별 과제물 중간 점검과 미제출 관리']], ['개별 오답노트 [블랙박스]', ['제출하면 틀린 문항만 모은 개인 오답노트 자동 생성', '단원·개념·유형·난이도·반 정답률까지 함께 표기', 'PDF 로 받아 다시 풀고 클리닉에서 확인']], ['데일리 테스트', ['매 수업 데일리 테스트, 제출 즉시 자동 채점', '누적 성적과 반 평균을 한눈에 확인', '55점 이하는 클리닉에서 재시험과 추가 설명']], ['회차별 성적표 · 알림톡', ['회차마다 성적표와 선생님 코멘트 제공', '단원별 약점과 문항별 정답률까지 분석', '카카오톡 채널 알림톡으로 학생·학부모에게 발송']], ['수업 영상 · 수업 노트', ['회차별 수업 영상을 홈페이지에서 다시 보기', '수업 내용을 정리한 수업 노트 제공', '결석·복습 때 영상과 노트로 진도 보충']], ['클리닉 · 월말 평가', ['개별 클리닉을 홈페이지에서 바로 신청', '질문 해결과 추가 문항 풀이까지 1:1 로 확인', '매달 월말 평가로 한 달의 학습을 정리']]];
   return React.createElement("div", {
     className: "shell page"
   }, React.createElement(SectionHead, {
@@ -2321,9 +2321,9 @@ function PageDailyTest({
   return React.createElement("div", {
     className: "shell page"
   }, React.createElement(SectionHead, {
-    label: form && form.half ? "Half Mock Test" : "Daily Test",
-    title: form && form.half ? tm2KindLabel(form.kind) : "데일리 테스트",
-    desc: form && form.half ? "끝난 회만 골라서 입력하고 제출하세요. 회마다 따로 채점되고, 틀린 문항은 바로 오답노트로 만들어집니다." : "답을 고르고 제출하면 바로 채점됩니다.",
+    label: form && form.half ? "Half Mock Test" : form && form.retest ? "Daily Test Retest" : "Daily Test",
+    title: form && (form.half || form.retest) ? tm2KindLabel(form.kind) : "데일리 테스트",
+    desc: form && form.half ? "끝난 회만 골라서 입력하고 제출하세요. 회마다 따로 채점되고, 틀린 문항은 바로 오답노트로 만들어집니다." : form && form.retest ? "재시험 답안을 입력하고 제출하면 바로 채점됩니다. 30문항 중 23문항 이상 맞히면 통과입니다." : "답을 고르고 제출하면 바로 채점됩니다.",
     right: React.createElement("div", {
       style: {
         display: 'flex',
@@ -2381,7 +2381,19 @@ function PageDailyTest({
       fontSize: 13.5,
       opacity: .88
     }
-  }, done.total, "문항 중 ", done.correct, "개 정답 · ", week, "회차", form && form.half ? ' ' + tm2KindLabel(form.kind) : ''), React.createElement("div", {
+  }, done.total, "문항 중 ", done.correct, "개 정답 · ", week, "회차", form && (form.half || form.retest) ? ' ' + tm2KindLabel(form.kind) : ''), done.pass === true || done.pass === false ? React.createElement("div", {
+    id: "tm2-retest-pass",
+    style: {
+      display: 'inline-block',
+      marginTop: 12,
+      padding: '6px 14px',
+      borderRadius: 999,
+      fontWeight: 900,
+      fontSize: 15,
+      background: done.pass ? '#E7F8EF' : '#FDECEA',
+      color: done.pass ? '#0F766E' : '#B42318'
+    }
+  }, done.pass ? '재시험 통과' : '재시험 불통과 · ' + Math.ceil(23 * done.total / 30) + '문항 이상 맞혀야 통과') : null, React.createElement("div", {
     style: {
       marginTop: 16,
       display: 'flex',
@@ -2436,7 +2448,21 @@ function PageDailyTest({
       color: 'var(--navy)',
       fontWeight: 600
     }
-  }, "이미 ", String(form.already.at).slice(0, 10), "에 응시했습니다 (", form.already.score, "점). 다시 제출하면 최신 기록으로 바뀝니다.")), React.createElement(DtGuide, {
+  }, "이미 ", String(form.already.at).slice(0, 10), "에 응시했습니다 (", form.already.score, "점). 다시 제출하면 최신 기록으로 바뀝니다.")), form.retest && React.createElement("div", {
+    className: "card pad-s",
+    style: {
+      marginBottom: 12,
+      background: '#FFF8EC',
+      boxShadow: 'none'
+    }
+  }, React.createElement("div", {
+    style: {
+      fontSize: 13,
+      color: '#B45309',
+      fontWeight: 700,
+      lineHeight: 1.7
+    }
+  }, week, "회차 데일리 테스트 재시험 대상입니다. 재시험 문제지의 답을 번호 순서대로 입력하세요. 30문항 중 23문항 이상 맞히면 통과이고, 결과는 수업 안내(공지사항)에 표시됩니다.")), React.createElement(DtGuide, {
     items: items
   }), React.createElement("div", {
     className: "card",
@@ -3705,7 +3731,7 @@ function AdmBoard({
   }, React.createElement(Sel, {
     value: kind,
     onChange: setKind,
-    options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트'], ['하프모의고사 1회', '하프모의고사 1회'], ['하프모의고사 2회', '하프모의고사 2회'], ['하프모의고사 3회', '하프모의고사 3회']]
+    options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트'], ['하프모의고사 1회', '하프모의고사 1회'], ['하프모의고사 2회', '하프모의고사 2회'], ['하프모의고사 3회', '하프모의고사 3회'], ['데일리테스트 재시험', '데일리 테스트 재시험']]
   })), React.createElement("div", {
     style: {
       display: 'flex',
@@ -5173,7 +5199,7 @@ function AdmItems({
   }, React.createElement(Sel, {
     value: kind,
     onChange: setKind,
-    options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트'], ['하프모의고사 1회', '하프모의고사 1회'], ['하프모의고사 2회', '하프모의고사 2회'], ['하프모의고사 3회', '하프모의고사 3회']]
+    options: [['과제물', '과제물'], ['데일리테스트', '데일리 테스트'], ['하프모의고사 1회', '하프모의고사 1회'], ['하프모의고사 2회', '하프모의고사 2회'], ['하프모의고사 3회', '하프모의고사 3회'], ['데일리테스트 재시험', '데일리 테스트 재시험']]
   })), React.createElement("div", {
     style: {
       display: 'flex',
@@ -6362,7 +6388,7 @@ function AdmInquiry({
 function TM2ClearSub({ cls, kind, week, name, toast, onDone }) {
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
-  const label = /^하프/.test(kind) ? kind : kind === '데일리테스트' ? '데일리 테스트' : '과제물';
+  const label = /^하프/.test(kind) ? kind : kind === '데일리테스트' ? '데일리 테스트' : kind === '데일리테스트 재시험' ? '데일리 테스트 재시험' : '과제물';
   const go = async () => {
     setBusy(true);
     try {
@@ -6618,7 +6644,7 @@ function AdmEntry({
     className: "card-h"
   }, React.createElement("div", {
     className: "card-t"
-  }, who, " · ", week, "회차 ", half ? kind + " " : "", "답안"), React.createElement("span", {
+  }, who, " · ", week, "회차 ", half || kind === '데일리테스트 재시험' ? tm2KindLabel(kind) + " " : "", "답안"), React.createElement("span", {
     className: "tag t-gy"
   }, filled, " / ", items.length)), React.createElement("div", {
     className: "grid g2",
