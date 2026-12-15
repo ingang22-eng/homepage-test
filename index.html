@@ -46,7 +46,7 @@ const INHOUSE_ACADEMY = ['시대인재', '미래탐구'];
 /* (2026-11-14) 클리닉 메뉴 — open : 이 날(서울)부터 신청. 그 전에는 단추만 보이고 안내가 나온다. branches : 안에서 지점을 고른다 */
 const TM2_CLINIC_OPEN = '2026-12-29';
 /* (2026-11-14) 반 순서 — 학원 순서, 그 안에서 이름에 든 글자 순서 */
-const TM2_CLASS_ORDER = [['시대인재', ['한가람고', '물질과 에너지', '예비고1', '연합반', '화학반응의 세계']], ['미래탐구', ['고2 화학', '용문고', '영훈고']]];
+const TM2_CLASS_ORDER = [['시대인재', ['예비고1 통합과학 실력(일10)', '예비고2 화학 실력(일2)', '예비고2 화학 프리미엄(일6)', '예비고1 개정 통합과학(일6)', '한가람고', '물질과 에너지', '연합반', '화학반응의 세계']], ['메가스터디 러셀 원주', ['(월9)', '(월2)', '(월6)']], ['메가스터디 러셀 대전', ['(수9)', '(수2)', '(수6)']], ['미래탐구', ['(목6)', '예비고2 화학(토10)', '(토2)', '(토6)', '고2 화학', '용문고', '영훈고']], ['수만휘', ['(화10)', '(화2)', '(화6)']], ['압구정 지니어스', ['(목10)', '(금10)', '(금1)']]];
 const tm2ClassRank = n => {
   n = String(n || '');
   for (let i = 0; i < TM2_CLASS_ORDER.length; i++) {
@@ -674,7 +674,7 @@ function PageHome({
   }, user ? '내 학습 현황 보기' : '수업 소개 보기'), React.createElement(Btn, {
     v: "o",
     onClick: () => go('class_time')
-  }, "26 2학기 / 27 윈터 시간표"))), React.createElement("div", {
+  }, "27 윈터 시간표"))), React.createElement("div", {
     className: "grid g3",
     style: {
       marginTop: 26
@@ -893,25 +893,10 @@ function PageClassTime({
   }, React.createElement(SectionHead, {
     label: "Class Time",
     title: "수업 시간",
-    desc: "2026학년도 2학기"
+    desc: "2027 겨울방학"
   }), React.createElement(ScheduleTable, {
     list: list
-  }), React.createElement("div", {
-    style: {
-      marginTop: 48
-    }
-  }, React.createElement(SectionHead, {
-    label: "Winter 2027",
-    title: "2027 겨울 시간표",
-    desc: "2027년 1–2월"
-  }), React.createElement(ScheduleTable, {
-    list: (() => {
-      const order = ['시대인재', '메가스터디 러셀 원주', '메가스터디 러셀 대전', '미래탐구', '수만휘', '압구정 지니어스'];
-      const rank = a => { const i = order.indexOf(a); return i < 0 ? order.length : i; };
-      return WINTER_2027_SCHEDULE.map((r, i) => ({ r: Object.assign({}, r, { group: '' }), i }))
-        .sort((x, y) => rank(x.r.academy) - rank(y.r.academy) || x.i - y.i).map(x => x.r);
-    })()
-  })));
+  }));
 }
 function PageClassInfo() {
   const feats = ['평가 기준 정밀 분석으로 내신과 수능 점수 상승을 목표화', '문항 구조 해석 수업으로 문제를 보면 접근 방식이 자동으로 떠오르는 수준까지 훈련', '오개념·실수 패턴 추적 시스템을 통한 즉각 개선', '재미와 몰입을 유도하는 설명 방식으로 과학적 사고력 강화', '학생별 맞춤 진단 및 학습 동선 설계로 최적의 성장 곡선 확보'];
