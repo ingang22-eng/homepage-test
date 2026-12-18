@@ -28,7 +28,7 @@ const LEARN_PAGES = {
   find: '수업 영상 찾기',
   study: '개념 노트 · 확인 테스트'
 };
-const NAV_STUDENT = [['mypage', '마이페이지'], ['assignment', '과제물 제출'], ['dailytest', '데일리 테스트']];
+const NAV_STUDENT = [['mypage', '마이페이지'], ['assignment', '과제물 제출'], ['dailytest', '데일리 테스트'], ['book', '교재 오답노트']];
 const OUTSIDE_ACADEMY = [{
   name: '대치이강',
   url: 'http://leegang.co.kr/'
@@ -2248,6 +2248,173 @@ function PageAssignment({
     onClick: submit,
     disabled: needed === 0
   }, "제출하기"))));
+}
+/* (2026-12-18 대표님) 교재 오답노트 — 반에 배치된 겨울방학 교재(워크북)의 소단원마다 과제물처럼 O/X 를 눌러 제출하면
+   틀린 문항만 모아 오답노트 PDF 를 만든다 (변형 문항 없음). 서버는 운영 api 와 따로 둔 book 함수. 그리는 것은 오답노트와 같은 wn.js. */
+const BOOK_URL = API_URL.replace(/\/api$/, '/book');
+function bookApi(action, data, read) {
+  return tm2Post(BOOK_URL, Object.assign({ action: action }, data || {}), read ? 2 : 0).then(raw => {
+    let p;
+    try { p = JSON.parse(raw); } catch (e) { throw new Error('서버 응답을 읽지 못했습니다.'); }
+    if (p && p.success) return p.data;
+    throw new Error(p && p.message || '알 수 없는 오류');
+  }, () => { throw new Error('서버에 연결하지 못했습니다.'); });
+}
+async function tm2BookNote(user, book, unit) {
+  const grab = async url => {
+    for (let k = 0; k < 2; k++) {
+      try { const r = await fetch(url); if (r.ok) return new Uint8Array(await r.arrayBuffer()); } catch (e) { /* 한 번 더 */ }
+    }
+    return null;
+  };
+  const kit = tm2WnLoad();
+  const p = await bookApi('note', { name: user.name, sPhone: user.sPhone, book: book, unit: unit }, true);
+  if (!p || !p.ok) return { ok: false, title: p && p.title || '', msg: p && p.msg || '' };
+  const d = p.data;
+  const images = new Map();
+  const want = d.wrong.filter(w => w.image);
+  const [fonts] = await Promise.all([kit,
+    Promise.all(want.filter(w => w.image.url).map(async w => { const b = await grab(w.image.url); if (b) images.set(w.image.key, b); }))]);
+  const pdf = await window.TMNote.build(fonts, d, images);
+  const url = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }));
+  return { ok: true, url: url, name: p.fileName || '오답노트.pdf', wrong: d.wrong.length, lost: want.filter(w => !images.has(w.image.key)).length };
+}
+function PageBook({
+  user,
+  toast
+}) {
+  const [lst, setLst] = useState(null);
+  const [err, setErr] = useState('');
+  const [sel, setSel] = useState(null);
+  const [form, setForm] = useState(null);
+  const [ferr, setFerr] = useState('');
+  const [marks, setMarks] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(null);
+  const [note, setNote] = useState(null);
+  const [making, setMaking] = useState('');
+  const load = () => {
+    setErr('');
+    bookApi('list', { name: user.name, sPhone: user.sPhone }, true).then(setLst).catch(e => setErr(e.message));
+  };
+  useEffect(load, [user]);
+  useEffect(() => {
+    if (!sel) return;
+    setForm(null); setFerr(''); setMarks({}); setDone(null);
+    bookApi('form', { name: user.name, sPhone: user.sPhone, book: sel.book, unit: sel.unit }, true).then(setForm).catch(e => setFerr(e.message));
+  }, [user, sel]);
+  const items = useMemo(() => form ? form.sections.reduce((a, s) => a.concat(s.items), []) : [], [form]);
+  const nSel = items.filter(it => marks[it.itemId] !== undefined).length;
+  const nO = items.filter(it => marks[it.itemId] === true).length;
+  const makeNote = async (book, unit) => {
+    const k = book + '|' + unit;
+    setMaking(k);
+    try {
+      const r = await tm2BookNote(user, book, unit);
+      if (!r.ok) toast(r.msg || r.title || '오답노트를 만들지 못했습니다.', 'err');
+      else { if (note && note.url) URL.revokeObjectURL(note.url); setNote(r); }
+    } catch (e) {
+      toast(e.message === 'script' || e.message === 'font' ? '오답노트 도구를 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.' : e.message, 'err');
+    }
+    setMaking('');
+  };
+  const submit = async () => {
+    if (!form) return;
+    if (nSel < items.length) return toast('아직 체크하지 않은 문항이 ' + (items.length - nSel) + '개 있습니다.', 'err');
+    setBusy(true);
+    try {
+      const r = await bookApi('submit', { name: user.name, sPhone: user.sPhone, book: sel.book, unit: sel.unit,
+        marks: items.map(it => ({ no: it.no, ok: !!marks[it.itemId] })) });
+      setDone(r);
+      toast('제출 완료 · ' + r.score + '점', 'ok');
+      load();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+    setBusy(false);
+  };
+  const noteBox = note && React.createElement("div", {
+    className: "ov",
+    onClick: () => setNote(null)
+  }, React.createElement("div", {
+    className: "modal",
+    onClick: e => e.stopPropagation(),
+    style: { textAlign: 'center' }
+  }, React.createElement("div", { className: "sec-label eng" }, "Black Box"),
+    React.createElement("div", { style: { fontSize: 18, fontWeight: 900, margin: '8px 0 4px' } }, "오답노트가 만들어졌습니다"),
+    React.createElement("div", { style: { fontSize: 13, color: 'var(--sub)', wordBreak: 'keep-all' } }, note.name.replace(/\.pdf$/, ''), " · 틀린 문항 ", note.wrong, "개",
+      note.lost ? ' · 그림 ' + note.lost + '개는 불러오지 못했습니다' : ''),
+    React.createElement("div", { style: { display: 'flex', gap: 8, justifyContent: 'center', marginTop: 18, flexWrap: 'wrap' } },
+      React.createElement("a", { className: "btn btn-p btn-s", href: note.url, target: "_blank", rel: "noopener", style: { textDecoration: 'none' } }, "PDF 열기"),
+      React.createElement("a", { className: "btn btn-o btn-s", href: note.url, download: note.name, style: { textDecoration: 'none' } }, "저장하기"),
+      React.createElement(Btn, { v: "g", size: "s", onClick: () => setNote(null) }, "닫기"))));
+  if (sel) {
+    const back = () => { setSel(null); setForm(null); setDone(null); };
+    return React.createElement("div", {
+      className: "shell page"
+    }, noteBox, React.createElement(SectionHead, {
+      label: "Workbook",
+      title: form ? form.book.title + ' 워크북' : '교재 답 입력',
+      desc: form ? form.unit.label + ' · 맞은 문항은 O, 틀린 문항은 X 를 눌러주세요.' : '',
+      right: React.createElement(Btn, { v: "o", size: "s", onClick: back }, "교재 목록")
+    }), ferr && React.createElement("div", { className: "card" }, React.createElement(Empty, null, ferr)),
+    !ferr && !form && React.createElement(Loading, null),
+    done && React.createElement("div", {
+      className: "card",
+      style: { marginBottom: 14, background: 'linear-gradient(140deg,#0A2F4F,#0F4C81)', color: '#fff' }
+    }, React.createElement("div", { className: "sec-label eng", style: { color: '#8FCBEC' } }, "Submitted"),
+      React.createElement("div", { style: { fontSize: 30, fontWeight: 900, margin: '8px 0 4px' } }, done.score, React.createElement("span", { style: { fontSize: 15, opacity: .8 } }, "점")),
+      React.createElement("div", { style: { fontSize: 13.5, opacity: .88 } }, done.total, "문항 중 ", done.correct, "개 정답 · ", done.unit.label),
+      React.createElement("div", { style: { marginTop: 16, display: 'flex', gap: 8, flexWrap: 'wrap' } },
+        done.wrong > 0 && React.createElement(Btn, { v: "o", size: "s", busy: making === sel.book + '|' + sel.unit, onClick: () => makeNote(sel.book, sel.unit) }, "오답노트 PDF"),
+        React.createElement(Btn, { v: "o", size: "s", onClick: back }, "교재 목록"))),
+    form && !done && React.createElement(React.Fragment, null, form.already && React.createElement("div", {
+      className: "card pad-s",
+      style: { marginBottom: 12, background: 'var(--sky-l)', boxShadow: 'none' }
+    }, React.createElement("div", { style: { fontSize: 13, color: 'var(--navy)', fontWeight: 600 } },
+      "이미 ", String(form.already.at).slice(0, 10), "에 제출했습니다 (", form.already.score, "점). 다시 제출하면 최신 기록으로 바뀝니다.")),
+    form.sections.map(sec => {
+      const cnt = sec.items.filter(it => marks[it.itemId] !== undefined).length;
+      return React.createElement("div", { className: "card", style: { marginBottom: 12 }, key: sec.key },
+        React.createElement("div", { className: "card-h" },
+          React.createElement("div", { style: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 } },
+            React.createElement("div", { className: "card-t" }, sec.label),
+            React.createElement("span", { className: "tag t-gy" }, cnt, " / ", sec.items.length)),
+          React.createElement("div", { style: { display: 'flex', gap: 6 } },
+            React.createElement(Btn, { v: "g", size: "xs", onClick: () => { const m = { ...marks }; sec.items.forEach(it => m[it.itemId] = true); setMarks(m); } }, "모두 O"),
+            React.createElement(Btn, { v: "g", size: "xs", onClick: () => { const m = { ...marks }; sec.items.forEach(it => delete m[it.itemId]); setMarks(m); } }, "지우기"))),
+        sec.items.map(it => React.createElement("div", { className: "qrow", key: it.itemId },
+          React.createElement("div", { className: "qno" }, it.no + '번'),
+          React.createElement("div", { className: "qmeta" }, sec.key === 'A' || sec.key === 'B' ? sec.label.replace(/^[A-Z] · /, '') + ' 묶음' : it.level ? '난이도 ' + it.level : ''),
+          React.createElement("div", { className: "ox" },
+            React.createElement("button", { className: 'o' + (marks[it.itemId] === true ? ' on' : ''), onClick: () => setMarks({ ...marks, [it.itemId]: true }) }, "O"),
+            React.createElement("button", { className: 'x' + (marks[it.itemId] === false ? ' on' : ''), onClick: () => setMarks({ ...marks, [it.itemId]: false }) }, "X")))));
+    }), React.createElement("div", {
+      className: "card",
+      style: { position: 'sticky', bottom: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', boxShadow: 'var(--sh-lg)' }
+    }, React.createElement("div", { style: { fontSize: 13.5 } }, React.createElement("b", null, nSel), " / ", items.length, "문항 체크 · 맞은 개수 ",
+      React.createElement("b", { style: { color: 'var(--navy)' } }, nO)),
+    React.createElement(Btn, { busy: busy, onClick: submit, disabled: items.length === 0 }, "제출하기"))));
+  }
+  return React.createElement("div", {
+    className: "shell page"
+  }, noteBox, React.createElement(SectionHead, {
+    label: "Workbook",
+    title: "교재 오답노트",
+    desc: "소단원을 골라 워크북 문항의 O/X 를 제출하면, 틀린 문항만 모은 오답노트 PDF 를 받을 수 있습니다."
+  }), err && React.createElement("div", { className: "card" }, React.createElement(Empty, null, err)),
+  !err && !lst && React.createElement(Loading, null),
+  lst && !lst.books.length && React.createElement("div", { className: "card" }, React.createElement(Empty, null, "우리 반에 배치된 교재가 아직 없습니다.")),
+  lst && lst.books.map(b => React.createElement("div", { className: "card", style: { marginBottom: 14 }, key: b.id },
+    React.createElement("div", { className: "card-h" }, React.createElement("div", { className: "card-t" }, b.title, " 워크북"),
+      React.createElement("span", { className: "tag t-gy" }, b.units.filter(u => u.sub).length, " / ", b.units.length, " 제출")),
+    b.units.map(u => React.createElement("div", { className: "qrow", key: u.unit, style: { flexWrap: 'wrap' } },
+      React.createElement("div", { style: { flex: 1, minWidth: 180, fontSize: 13.5, fontWeight: 700 } }, u.label,
+        React.createElement("span", { style: { fontSize: 11.5, color: 'var(--mute)', fontWeight: 500, marginLeft: 8 } }, u.count, "문항")),
+      u.sub && React.createElement("span", { className: 'tag ' + (u.sub.wrong ? 't-wa' : 't-ok') }, u.sub.score, "점 · 오답 ", u.sub.wrong),
+      React.createElement("div", { style: { display: 'flex', gap: 6 } },
+        React.createElement(Btn, { v: u.sub ? 'g' : 'o', size: "xs", disabled: !u.count, onClick: () => setSel({ book: b.id, unit: u.unit }) }, u.sub ? '다시 입력' : '답 입력'),
+        u.sub && u.sub.wrong > 0 && React.createElement(Btn, { v: "o", size: "xs", busy: making === b.id + '|' + u.unit, onClick: () => makeNote(b.id, u.unit) }, "오답노트 PDF")))))));
 }
 function PageDailyTest({
   user,
@@ -9430,6 +9597,13 @@ function App() {
         }) : React.createElement(NeedLogin, {
           openLogin: openLogin
         });
+      case 'book':
+        return user ? React.createElement(PageBook, {
+          user: user,
+          toast: toast
+        }) : React.createElement(NeedLogin, {
+          openLogin: openLogin
+        });
       case 'dailytest':
         return user ? React.createElement(PageDailyTest, {
           user: user,
@@ -9775,7 +9949,7 @@ function tm2Wrong() {
   };
   document.title = '오답노트';
   box('오답노트를 만드는 중입니다', '잠시만 기다려 주세요. 처음 열 때는 조금 더 걸립니다.');
-  const VER = '5';
+  const VER = '6';
   const loadScript = src => new Promise((ok, no) => {
     const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = () => no(new Error('script'));
     document.head.appendChild(el);
@@ -9833,7 +10007,7 @@ function tm2Wrong() {
 }
 /* (2026-11-12 대표님) 관리자 오답노트 탭 — 학생마다 [PDF 받기], 반·회차 전체 [전체 받기].
    학생 화면(tm2Wrong)과 같은 재료(getWrongNote)·같은 짓기(wn.js)로 그 자리에서 만든다. 글꼴·짓는 코드는 한 번만 받는다. */
-const TM2_WN_VER = '5';
+const TM2_WN_VER = '6';
 let tm2WnKit = null;
 function tm2WnLoad() {
   if (tm2WnKit) return tm2WnKit;
