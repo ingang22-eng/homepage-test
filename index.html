@@ -229,8 +229,15 @@ const pct = v => v === null || v === undefined ? '–' : v + '%';
 const num = v => v === null || v === undefined ? '–' : v;
 const MOCK = {};
 let ADM_TOKEN = null;
+/* (2026-12-19 대표님) 수강생 코드 — 1월 개강반부터 로그인 = 이름 + 전화번호 + 수강생 코드(숫자 6자리).
+   로그인한 학생의 코드는 STU_CODE 에 두고 학생 요청마다 sCode 로 같이 보낸다. 코드가 필요 없는 반(예비고1 일6)은 서버가 보지 않는다. */
+let STU_CODE = '';
+const TM2_CODE_FROM = Date.parse('2027-01-01T00:00:00+09:00');
+const tm2CodeOn = () => Date.now() >= TM2_CODE_FROM || /^test\./.test(location.hostname) || /[?&]code=1(&|$)/.test(location.search);
+const tm2Code = v => String(v || '').replace(/[^0-9]/g, '').slice(0, 6);
 function api(action, data) {
   const payload = Object.assign({}, data || {});
+  if (STU_CODE && payload.sCode === undefined && payload.sPhone !== undefined) payload.sCode = STU_CODE;
   if (ADM_TOKEN && action !== 'adminLogin' && payload.token === undefined) payload.token = ADM_TOKEN;
   return new Promise((resolve, reject) => {
     if (!LIVE) {
@@ -2253,7 +2260,7 @@ function PageAssignment({
    틀린 문항만 모아 오답노트 PDF 를 만든다 (변형 문항 없음). 서버는 운영 api 와 따로 둔 book 함수. 그리는 것은 오답노트와 같은 wn.js. */
 const BOOK_URL = API_URL.replace(/\/api$/, '/book');
 function bookApi(action, data, read) {
-  return tm2Post(BOOK_URL, Object.assign({ action: action }, data || {}), read ? 2 : 0).then(raw => {
+  return tm2Post(BOOK_URL, Object.assign({ action: action }, STU_CODE ? { sCode: STU_CODE } : {}, data || {}), read ? 2 : 0).then(raw => {
     let p;
     try { p = JSON.parse(raw); } catch (e) { throw new Error('서버 응답을 읽지 못했습니다.'); }
     if (p && p.success) return p.data;
@@ -2700,7 +2707,7 @@ function TM2Player({ url, className, week, user, title, track }) {
     const s = S.current; if (!track || !user || s.wall < 1) return;
     const segs = s.segs.slice().sort((a, b) => a[0] - b[0]).reduce((o, g) => { const l = o[o.length - 1]; if (l && g[0] <= l[1] + 1.5) l[1] = Math.max(l[1], g[1]); else o.push([g[0], g[1]]); return o; }, []);
     s.segs = segs;
-    const body = { action: 'videoBeat', name: user.name, sPhone: user.sPhone, className, week, sid: s.sid, video: vid, wall: Math.round(s.wall), content: Math.round(s.content),
+    const body = { action: 'videoBeat', name: user.name, sPhone: user.sPhone, sCode: STU_CODE, className, week, sid: s.sid, video: vid, wall: Math.round(s.wall), content: Math.round(s.content),
       maxRun: Math.round(s.maxRun), duration: Math.round(s.dur), segs: segs.map(g => [Math.floor(g[0]), Math.ceil(g[1])]).slice(0, 300), rate: s.rateMax, idle: s.idle };
     const key = [body.wall, body.content, body.maxRun, body.segs.length, body.idle].join('|'); if (key === s.sent) return; s.sent = key;
     try { fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: !!keep }).catch(() => { s.sent = ''; }); } catch (e) { s.sent = ''; }
@@ -5923,6 +5930,19 @@ function WeekAccess({
     onClick: save
   }, "저장"))));
 }
+/* (2026-12-19) 관리자 — 학생 이름 옆 수강생 코드. 이름+학생 번호로 맞춘다. */
+function useStuCodes() {
+  const [m, setM] = useState(null);
+  const load = useCallback(() => {
+    api('stuCodes').then(l => { const o = {}; (l || []).forEach(x => { o[String(x.name).trim() + '|' + normPhone(x.phone)] = String(x.code || ''); }); setM(o); }).catch(() => setM({}));
+  }, []);
+  useEffect(load, [load]);
+  return [m, load];
+}
+const stuCodeOf = (m, name, phone) => m ? (m[String(name || '').trim() + '|' + normPhone(phone)] || '') : '';
+function StuCodeTag({ code }) {
+  return code ? React.createElement("span", { className: "tag t-sk mono tm2-code", title: "수강생 코드", style: { marginLeft: 6, fontSize: 11.5, letterSpacing: '.04em' } }, code) : null;
+}
 function AdmStudents({
   classes,
   maxSession,
@@ -5930,6 +5950,7 @@ function AdmStudents({
   reload
 }) {
   const [students, setStudents] = useState(null);
+  const [codes, loadCodes] = useStuCodes();
   const [f, setF] = useState({
     academy: '',
     className: '',
@@ -5974,6 +5995,7 @@ function AdmStudents({
         sPhone: ''
       });
       loadStudents();
+      loadCodes();
       reload();
     } catch (e) {
       toast(e.message, 'err');
@@ -5998,7 +6020,7 @@ function AdmStudents({
   const shown = list.filter(s => {
     if (!q.trim()) return true;
     const k = q.trim();
-    return String(s.name).indexOf(k) >= 0 || String(s.className).indexOf(k) >= 0 || normPhone(s.sPhone).indexOf(normPhone(k)) >= 0;
+    return String(s.name).indexOf(k) >= 0 || String(s.className).indexOf(k) >= 0 || normPhone(s.sPhone).indexOf(normPhone(k)) >= 0 || (/^[0-9]{3,6}$/.test(k) && stuCodeOf(codes, s.name, s.sPhone).indexOf(k) >= 0);
   });
   return React.createElement("div", null, React.createElement("div", {
     className: "grid g2",
@@ -6151,7 +6173,7 @@ function AdmStudents({
     },
     value: q,
     onChange: e => setQ(e.target.value),
-    placeholder: "이름·반·번호 검색"
+    placeholder: "이름·반·번호·코드 검색"
   }))), students === null ? React.createElement(Loading, null) : React.createElement("div", {
     className: "tw",
     style: {
@@ -6179,7 +6201,7 @@ function AdmStudents({
     style: {
       fontWeight: 700
     }
-  }, s.name), React.createElement("td", null, s.grade), React.createElement("td", {
+  }, s.name, React.createElement(StuCodeTag, { code: stuCodeOf(codes, s.name, s.sPhone) })), React.createElement("td", null, s.grade), React.createElement("td", {
     className: "l",
     style: {
       fontSize: 12,
@@ -8422,6 +8444,16 @@ function Tm2Roster({ toast, reload }) {
   const [cls, setCls] = useState('');
   const [dlg, setDlg] = useState(null);      /* { kind: 'edit' | 'out' | 'move' | 'back', row, f } */
   const [busy, setBusy] = useState(false);
+  const [codes, loadCodes] = useStuCodes();
+  const reissue = async r => {
+    const old = stuCodeOf(codes, r.name, r.sPhone);
+    if (!window.confirm(r.name + ' 학생의 수강생 코드를 새로 바꿀까요?\n지금 코드 ' + (old || '없음') + ' 는 더 이상 쓸 수 없고, 학생에게 새 코드를 알려 줘야 합니다.')) return;
+    try {
+      const x = await api('stuCodeReissue', { name: r.name, phone: r.sPhone });
+      toast(r.name + ' — 새 코드 ' + x.code, 'ok');
+      loadCodes();
+    } catch (e) { toast(e.message || '바꾸지 못했습니다.', 'err'); }
+  };
   const load = useCallback(() => {
     api('adminRoster').then(r => { setD(r); setErr(''); }).catch(e => setErr(e.message || '명단을 불러오지 못했습니다.'));
   }, []);
@@ -8442,6 +8474,7 @@ function Tm2Roster({ toast, reload }) {
       toast(dlg.row.name + ' — ' + done, 'ok');
       setDlg(null);
       load();
+      loadCodes();
       if (reload) reload();
     } catch (e) {
       toast(e.message || '처리하지 못했습니다.', 'err');
@@ -8471,7 +8504,7 @@ function Tm2Roster({ toast, reload }) {
       h("tbody", null, rows.map(r => h("tr", { key: r.id },
         view === 'left' && h("td", { style: { whiteSpace: 'nowrap' } }, r.leftOn || '–'),
         h("td", { className: "l", style: { color: 'var(--sub)' } }, r.className, r.kind === '영상만' && h("span", { className: "tag t-gy", style: { marginLeft: 6 } }, "영상만")),
-        h("td", { className: "l", style: { fontWeight: 700 } }, r.name),
+        h("td", { className: "l", style: { fontWeight: 700, whiteSpace: 'nowrap' } }, r.name, h(StuCodeTag, { code: stuCodeOf(codes, r.name, r.sPhone) })),
         h("td", { style: { whiteSpace: 'nowrap' } }, fmtPhone(r.sPhone) || '–'),
         h("td", { style: { whiteSpace: 'nowrap' } }, fmtPhone(r.pPhone) || '–'),
         h("td", { style: { color: 'var(--sub)' } }, [r.grade, r.school].filter(Boolean).join(' · ') || '–'),
@@ -8480,7 +8513,8 @@ function Tm2Roster({ toast, reload }) {
           view === 'active' ? h("span", { style: { display: 'inline-flex', gap: 4 } },
             h(Btn, { v: 'o', size: 'xs', onClick: () => open('edit', r) }, "수정"),
             r.kind === '정규' && h(Btn, { v: 'o', size: 'xs', onClick: () => open('move', r) }, "반 이동"),
-            h(Btn, { v: 'o', size: 'xs', onClick: () => open('out', r) }, "퇴원"))
+            h(Btn, { v: 'o', size: 'xs', onClick: () => open('out', r) }, "퇴원"),
+            h(Btn, { v: 'g', size: 'xs', onClick: () => reissue(r) }, "코드 재발급"))
           : (canOf[r.className] ? h(Btn, { v: 'o', size: 'xs', onClick: () => open('back', r) }, "재등록") : h("span", { className: "tag t-gy" }, "보기만")))))))),
     h(Modal, { open: !!dlg, onClose: () => { if (!busy) setDlg(null); }, title: dlg ? { edit: '학생 정보 수정', out: '퇴원 처리', move: '반 이동', back: '재등록' }[dlg.kind] : '' },
       dlg && h("div", null,
@@ -9331,7 +9365,8 @@ function App() {
   const [login, setLogin] = useState(false);
   const [lf, setLf] = useState({
     name: '',
-    phone: ''
+    phone: '',
+    code: ''
   });
   const [mode, setMode] = useState('student');
   const [lbusy, setLbusy] = useState(false);
@@ -9343,7 +9378,7 @@ function App() {
     tm2Restored.current = true;
     const k = TM2_KEEP.get('sess');
     if (!k || !k.role) return;
-    const refused = e => /인증이 필요|일치하지 않습니다/.test(String(e && e.message || e));
+    const refused = e => /인증이 필요|일치하지 않습니다|수강생 코드/.test(String(e && e.message || e));
     if (k.role === 'admin' && typeof k.token === 'string' && k.token) {
       ADM_TOKEN = k.token;
       api('adminClasses').then(cl => {
@@ -9352,11 +9387,12 @@ function App() {
         setUser(u => u || { role: 'admin', name: '관리자(' + k.id + ')', sPhone: '' });
       }).catch(e => { if (ADM_TOKEN === k.token) ADM_TOKEN = null; if (refused(e)) TM2_KEEP.set('sess', null); });
     } else if (k.role === 'student' && k.name && k.sPhone) {
+      STU_CODE = tm2Code(k.sCode);
       api('getMyDashboard', { name: k.name, sPhone: k.sPhone }).then(r => {
         const st = r && r.student;
         if (!st || !st.name) return;
         setUser(u => u || { role: 'student', name: st.name, sPhone: st.sPhone, className: st.className, academy: st.academy, extra: Array.isArray(st.extra) ? st.extra : [] });
-      }).catch(e => { if (refused(e)) TM2_KEEP.set('sess', null); });
+      }).catch(e => { if (refused(e)) { STU_CODE = ''; TM2_KEEP.set('sess', null); } });
     }
   }, [boot]);
   const [msg, setMsg] = useState(null);
@@ -9381,7 +9417,8 @@ function App() {
     setMode('student');
     setLf({
       name: tm2Remembered('student'),
-      phone: ''
+      phone: '',
+      code: ''
     });
     setLogin(true);
   }, []);
@@ -9467,15 +9504,19 @@ function App() {
         toast('관리자로 로그인되었습니다.', 'ok');
         go('admin');
       } else {
+        const cd = tm2Code(lf.code);
+        if (tm2CodeOn() && cd.length !== 6) throw new Error('수강생 코드 6자리를 입력해 주세요.');
         const r = await api('getMyDashboard', {
           name: nm,
-          sPhone: normPhone(ph)
+          sPhone: normPhone(ph),
+          sCode: cd
         });
         if (!r || !r.student || !r.student.name) {
           throw new Error('정보가 일치하지 않습니다. 이름과 전화번호를 다시 확인해 주세요.');
         }
         const st = r.student;
-        tm2AfterLogin('student', st.name, lopt, { role: 'student', name: st.name, sPhone: st.sPhone });
+        STU_CODE = cd;
+        tm2AfterLogin('student', st.name, lopt, { role: 'student', name: st.name, sPhone: st.sPhone, sCode: cd });
         setUser({
           role: 'student',
           name: st.name,
@@ -9500,6 +9541,7 @@ function App() {
   };
   const logout = () => {
     ADM_TOKEN = null;
+    STU_CODE = '';
     TM2_KEEP.set('sess', null);
     setBoot(b => b && b.tm2Classes ? Object.assign({}, b, { classes: b.tm2Classes, tm2Classes: undefined }) : b);
     setUser(null);
@@ -9789,7 +9831,8 @@ function App() {
       setMode(m);
       setLf({
         name: tm2Remembered(m),
-        phone: ''
+        phone: '',
+        code: ''
       });
     }
   })), React.createElement(Field, {
@@ -9821,6 +9864,23 @@ function App() {
       if (e.key === 'Enter') doLogin();
     },
     placeholder: mode === 'admin' ? '비밀번호' : '010-1234-5678'
+  })), mode === 'student' && tm2CodeOn() && React.createElement(Field, {
+    label: '수강생 코드 (숫자 6자리)'
+  }, React.createElement("input", {
+    id: "tm2-login-code",
+    className: "inp mono",
+    type: 'tel',
+    inputMode: 'numeric',
+    autoComplete: 'off',
+    value: lf.code || '',
+    onChange: e => setLf({
+      ...lf,
+      code: tm2Code(e.target.value)
+    }),
+    onKeyDown: e => {
+      if (e.key === 'Enter') doLogin();
+    },
+    placeholder: '예) 274831'
   })), React.createElement("div", {
     id: "tm2-login-opts",
     style: { display: 'flex', gap: 18, flexWrap: 'wrap', margin: '2px 0 14px', fontSize: 13.5, color: 'var(--ink2)' }
@@ -9845,7 +9905,7 @@ function App() {
       lineHeight: 1.7,
       textAlign: 'center'
     }
-  }, mode === 'admin' ? '비밀번호는 서버에만 저장되며 화면 코드에 없습니다.' : '등록된 이름과 전화번호로만 로그인할 수 있습니다.')), msg && React.createElement("div", {
+  }, mode === 'admin' ? '비밀번호는 서버에만 저장되며 화면 코드에 없습니다.' : tm2CodeOn() ? '이름, 전화번호, 수강생 코드가 모두 맞아야 로그인됩니다. 코드를 잊었으면 선생님께 물어보세요.' : '등록된 이름과 전화번호로만 로그인할 수 있습니다.')), msg && React.createElement("div", {
     className: 'toast' + (msg.kind === 'err' ? ' err' : msg.kind === 'ok' ? ' ok' : '')
   }, msg.text));
 }
