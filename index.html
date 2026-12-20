@@ -4730,6 +4730,33 @@ function AdmClassNotes({
   }, "학생은 ", React.createElement("b", null, "문자로 받은 링크"), "로 바로 열어 봅니다. 로그인하지 않아도 열립니다.", React.createElement("br", null), React.createElement("b", null, "준비중"), " 인 노트는 링크를 눌러도 보이지 않으므로, 검수 전에는 공개하지 마세요.")));
 }
 const TM2_ATT = ['출석', '지각', '결석', '동영상'];
+/* (2026-12-20 대표님) 공지 받는 학생 고르기 — 기본은 모두 체크(모두 보냄). 체크를 풀면 그 학생(학생·학부모 모두)은 이번 공지에서 빠진다. */
+function TM2Recipients({ students, off, setOff }) {
+  const list = students || [];
+  const onN = list.filter(s => !off[s.name]).length;
+  const setAll = v => { const o = {}; if (!v) list.forEach(s => { o[s.name] = true; }); setOff(o); };
+  return React.createElement("div", { className: "card", style: { marginBottom: 14 } },
+    React.createElement("div", { className: "card-h" },
+      React.createElement("div", { className: "card-t" }, "받는 학생",
+        React.createElement("span", { style: { marginLeft: 10, fontSize: 12.5, fontWeight: 600, color: onN < list.length ? 'var(--no, #B91C1C)' : 'var(--sub)' } },
+          "보냄 " + onN + "명 / 전체 " + list.length + "명" + (onN < list.length ? " · 제외 " + (list.length - onN) + "명" : ""))),
+      React.createElement("div", { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+        React.createElement(Btn, { v: "g", size: "s", onClick: () => setAll(true) }, "전체 선택"),
+        React.createElement(Btn, { v: "g", size: "s", onClick: () => setAll(false) }, "전체 해제"))),
+    React.createElement("div", { className: "pad" },
+      list.length ? React.createElement("div", { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8 } },
+        list.map(s => {
+          const on = !off[s.name];
+          const noTel = !s.sPhone && !s.pPhone;
+          return React.createElement("label", { key: s.name, style: { display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', borderRadius: 10, cursor: 'pointer',
+              border: '1px solid var(--line)', background: on ? 'transparent' : 'var(--soft)', opacity: on ? 1 : .55 } },
+            React.createElement("input", { type: "checkbox", checked: on, onChange: e => { const v = e.target.checked; setOff(p => { const o = Object.assign({}, p); if (v) delete o[s.name]; else o[s.name] = true; return o; }); } }),
+            React.createElement("span", { style: { flex: 1, fontWeight: 700, fontSize: 14, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: on ? 'none' : 'line-through' } }, s.name),
+            noTel && React.createElement("span", { className: "tag t-gy" }, "연락처 없음"));
+        })) : React.createElement("div", { style: { color: 'var(--mute)', fontSize: 13 } }, "이 반에 학생이 없습니다."),
+      React.createElement("div", { style: { fontSize: 12, color: 'var(--mute)', marginTop: 10, lineHeight: 1.7 } },
+        "처음에는 모두 체크되어 있어 반 전체에 나갑니다. 체크를 푼 학생은 학생·학부모 모두 이번 공지를 받지 않습니다. 선생님 번호로 가는 한 통에는 제외한 학생 이름이 적힙니다.")));
+}
 function TM2Attend({ week, students, att, setAtt, on, setOn, busy, onSave }) {
   const list = students || [];
   const cnt = {};
@@ -4781,6 +4808,7 @@ function AdmNotice({
   const [att, setAtt] = useState({});
   const [pv, setPv] = useState('');
   const [attSaving, setAttSaving] = useState(false);
+  const [off, setOff] = useState({});
   const [opt, setOpt] = useState({
     withAssign: true,
     withDaily: true,
@@ -4807,6 +4835,7 @@ function AdmNotice({
       const sv = r.attendance || {}, a0 = {};
       (r.students || []).forEach(x => { a0[x.name] = TM2_ATT.indexOf(sv[x.name]) >= 0 ? sv[x.name] : '출석'; });
       setAtt(a0);
+      setOff({});
       setPv('');
     } catch (e) {
       toast(e.message, 'err');
@@ -4820,6 +4849,7 @@ function AdmNotice({
     setCutN([]);
     setBody('');
     setAtt({});
+    setOff({});
     setPv('');
   }, [cls, week]);
   const payload = () => Object.assign({
@@ -4828,7 +4858,8 @@ function AdmNotice({
     body,
     target,
     attend: att,
-    studentName: pv
+    studentName: pv,
+    exclude: Object.keys(off).filter(n => off[n])
   }, first ? {
     withAssign: false,
     withDaily: false,
@@ -4875,7 +4906,11 @@ function AdmNotice({
   const send = async () => {
     if (!d) return;
     const who = target === 'both' ? '학생과 학부모' : target === 'student' ? '학생' : '학부모';
-    const line = first ? week + '회차 공지를 ' + d.total + '명의 ' + who + '에게 보냅니다.' : week + '회차 공지 + ' + prevWeek + '회차 결과를 ' + d.total + '명의 ' + who + '에게 보냅니다.';
+    const exN = (d.students || []).filter(x => off[x.name]).map(x => x.name);
+    const n = (d.students || []).length - exN.length;
+    if (n < 1) return toast('보낼 학생을 한 명 이상 골라 주세요.', 'err');
+    const line = (first ? week + '회차 공지를 ' + n + '명의 ' + who + '에게 보냅니다.' : week + '회차 공지 + ' + prevWeek + '회차 결과를 ' + n + '명의 ' + who + '에게 보냅니다.') +
+      (exN.length ? '\n제외 ' + exN.length + '명 : ' + exN.join(', ') : '');
     const attLine = opt.withAttend ? '\n' + week + '회차 출결 : ' + TM2_ATT.map(k => k + ' ' + Object.keys(att).filter(n => att[n] === k).length).join(' · ') : '';
     if (!window.confirm(line + attLine + '\n계속할까요?')) return;
     setBusy(true);
@@ -4883,7 +4918,7 @@ function AdmNotice({
       const r = await api('adminSendNotice', payload());
       setSent(r.result || null);
       setCutN(r.shortened || []);
-      toast(r.requested + '건 발송 요청 완료' + (r.noPhone && r.noPhone.length ? ' · 연락처 없음 ' + r.noPhone.length + '명' : ''), 'ok');
+      toast(r.requested + '건 발송 요청 완료' + (r.excluded && r.excluded.length ? ' · 제외 ' + r.excluded.length + '명' : '') + (r.noPhone && r.noPhone.length ? ' · 연락처 없음 ' + r.noPhone.length + '명' : ''), 'ok');
     } catch (e) {
       toast(e.message, 'err');
     }
@@ -5026,6 +5061,10 @@ function AdmNotice({
     setOn: v => setOpt(Object.assign({}, opt, { withAttend: v })),
     busy: attSaving,
     onSave: saveAtt
+  }), React.createElement(TM2Recipients, {
+    students: d.students || [],
+    off: off,
+    setOff: setOff
   }), React.createElement("div", {
     className: "card",
     style: {
