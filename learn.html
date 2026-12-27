@@ -38,8 +38,8 @@
       .catch(function (e) { if (n > 0) return new Promise(function (ok) { setTimeout(ok, 700 + Math.floor(Math.random() * 600)); }).then(function () { return ask(url, body, n - 1); }); throw e; });
   }
   /* (2026-12-27) 성적표의 「학습 게임」 칸 — game 서버 함수에서 따로 받아 맨 아래에 붙인다. 못 받으면 성적표만 보인다.
-     대표님이 확인하기 전까지는 시험 주소(test.…)에서만. 실제 주소에서도 열려면 여기와 index.html 의 TM2_GAME_OPEN 을 true 로 바꾼다 */
-  var GAME_OPEN = false;
+     2026-12-28 대표님 확인 뒤 실제 주소에서도 연다. 닫으려면 여기와 index.html 의 TM2_GAME_OPEN 을 false 로 바꾼다 */
+  var GAME_OPEN = true;
   var games = b.action === 'reportPage' && (GAME_OPEN || /^test\./.test(location.hostname))
     ? ask(ADMIN_.replace(/admin$/, 'game'), { action: 'linkReport', report: b.report }, 1).then(function (j) { return gameCard(j && j.success && j.data || []); }).catch(function () { return ''; })
     : Promise.resolve('');

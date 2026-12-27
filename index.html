@@ -1760,8 +1760,8 @@ function PageMyPage({
   }));
 }
 /* (2026-12-27 대표님) 학습 게임 5종 — 파일은 game/ 폴더(connect.js · play · intro · cards), 서버는 운영 api 와 따로 둔 game 함수.
-   대표님이 확인하기 전까지 메뉴 · 관리자 탭 · 성적표 칸은 시험 주소(test.…)에서만 보인다. 실제 주소에서도 열려면 여기와 learn.html 의 값을 true 로 바꾼다. */
-const TM2_GAME_OPEN = false;
+   2026-12-28 대표님 확인 뒤 실제 주소에서도 연다. 닫으려면 여기와 learn.html 의 값을 false 로 바꾼다 (시험 주소에서는 늘 보임). */
+const TM2_GAME_OPEN = true;
 const tm2GameOn = () => TM2_GAME_OPEN || /^test\./.test(location.hostname);
 const GAME_URL = API_URL.replace(/\/api$/, '/game');
 /* 서버가 거절한 것(4xx)에는 final 을 붙인다 — connect.js 가 다시 시도하지 않고 그 말을 그대로 보여 준다 */
