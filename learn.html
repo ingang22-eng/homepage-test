@@ -37,7 +37,29 @@
       .then(function (r) { if (r.status >= 500 && n > 0) throw new Error('again'); return r.json(); })
       .catch(function (e) { if (n > 0) return new Promise(function (ok) { setTimeout(ok, 700 + Math.floor(Math.random() * 600)); }).then(function () { return ask(url, body, n - 1); }); throw e; });
   }
-  ask(URL_, b)
+  /* (2026-12-27) 성적표의 「학습 게임」 칸 — game 서버 함수에서 따로 받아 맨 아래에 붙인다. 못 받으면 성적표만 보인다.
+     대표님이 확인하기 전까지는 시험 주소(test.…)에서만. 실제 주소에서도 열려면 여기와 index.html 의 TM2_GAME_OPEN 을 true 로 바꾼다 */
+  var GAME_OPEN = false;
+  var games = b.action === 'reportPage' && (GAME_OPEN || /^test\./.test(location.hostname))
+    ? ask(ADMIN_.replace(/admin$/, 'game'), { action: 'linkReport', report: b.report }, 1).then(function (j) { return gameCard(j && j.success && j.data || []); }).catch(function () { return ''; })
+    : Promise.resolve('');
+  function gameCard(d) {
+    var esc = function (v) { return String(v).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+    var gs = d.filter(function (g) { return g.opened > 0; });
+    if (!gs.length) return '';
+    var sum = function (f) { return gs.reduce(function (a, g) { return a + g[f]; }, 0); };
+    return '<div class="card" id="tm2-game-report"><div class="sh"><span class="ix">H</span><h2>학습 게임</h2><span>점수·등수에 넣지 않습니다</span></div>' +
+      '<p style="margin:0 0 10px;font-weight:800;color:#0A3558">연 단원 ' + sum('opened') + '개 중 ' + sum('cleared') + '개 클리어</p>' +
+      gs.map(function (g) {
+        return '<div style="font-size:12.5px;font-weight:800;color:#0A3558;margin:12px 0 4px">' + esc(g.title) + (gs.length > 1 ? ' · ' + g.opened + '개 중 ' + g.cleared + '개 클리어' : '') + '</div>' +
+          '<div class="scroll"><table><tr><th class="l">단원</th><th>상태</th><th>OX</th><th>마지막</th></tr>' + g.units.map(function (u) {
+            return '<tr><td class="l">' + esc(u.title) + '</td><td><span class="tag ' + (u.status === '클리어' ? 't-ok' : u.status === '안 함' ? 't-gy' : 't-wa') + '">' + esc(u.status) + (u.status === '진행 중' ? ' ' + u.sets + '/3' : '') + '</span></td>' +
+              '<td>' + (u.ox === null ? '-' : u.ox + ' / 10') + '</td><td>' + (u.last ? esc(u.last.slice(5).replace('-', '/')) : '-') + '</td></tr>';
+          }).join('') + '</table></div>';
+      }).join('') + '</div>';
+  }
+  Promise.all([ask(URL_, b), games])
+    .then(function (r) { if (r[1]) games = r[1]; else games = ''; return r[0]; })
     .then(function (j) {
       if (b.action === 'shortPage' && j && j.success && j.data && typeof j.data.watch === 'string') return ask(MANAGE_, { action: 'learnPage', p: 'watch', k: j.data.watch });
       return j;
@@ -47,6 +69,7 @@
       var title = j.data.title, html = j.data.html;
       /* (2026-12-02) 과제물 DAY-n 의 101 = 개념 OX 묶음 · 102 = 빈칸 채우기 묶음 — 성적표 '틀린 개념 모음' 문항 칸에 번호 대신 이름으로 */
       if (URL_ === ADMIN_) html = html.replace(/(DAY-\d+) 10([12])(?=[,<])/g, function (m, d, k) { return d + ' ' + (k === '1' ? 'OX' : '빈칸'); });
+      if (games) { var at = html.lastIndexOf('<div class="foot">'); if (at > 0) html = html.slice(0, at) + games + html.slice(at); }
       document.open(); document.write(html); document.close();
       if (title) document.title = title;
     })
