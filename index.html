@@ -179,9 +179,10 @@ const tm2KindLabel = k => k === '데일리테스트' ? '데일리 테스트' : k
 const LIVE = true;
 const API_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/api';   /* 2.0 — Supabase 서버 함수 */
 const ADMIN_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/admin';   /* 2.0 — 관리자 화면이 부르는 서버 함수 */
-const MANAGE_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/manage';   /* 2.0 — 관리자가 고치는 서버 함수 (명단 관리) */
+const MANAGE_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/manage';
+const SURVEY_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/survey-admin';   /* (2026-12-27) 관리자 [종강 설문] 결과 — 읽기만 하는 서버 함수 */   /* 2.0 — 관리자가 고치는 서버 함수 (명단 관리) */
 const TM2_MANAGE = ['adminWatchBoard', 'addStudent', 'adminRoster', 'adminWithdrawStudent', 'adminRestoreStudent', 'adminMoveStudent', 'adminUpdateStudent', 'adminNoteBoard', 'adminClassNoteBoard', 'adminTopicTree', 'adminLearnLinks', 'adminTopicPreview', 'adminSetWeekAccess', 'adminSetWeekPlan', 'adminSetComment', 'adminSetMonthComment', 'adminSetNotice', 'adminSetClassConfig', 'saveVideoLink', 'adminCloseVideoRequest', 'adminReopenVideoRequest', 'adminSetClassNotePublish', 'adminSubmitAssign', 'adminSubmitDaily', 'adminDeleteItems', 'adminRequestClassNote', 'adminClassNoteScan', 'adminClearSubmission'];
-const tm2Url = a => TM2_MANAGE.indexOf(a) >= 0 ? MANAGE_URL : (/^admin/.test(a) && a !== 'adminLogin' && a !== 'adminSetPassword') || a === 'getInquiries' || a === 'clinicAdminList' || a === 'getNotice' ? ADMIN_URL : API_URL;
+const tm2Url = a => a === 'adminSurveyResults' ? SURVEY_URL : TM2_MANAGE.indexOf(a) >= 0 ? MANAGE_URL : (/^admin/.test(a) && a !== 'adminLogin' && a !== 'adminSetPassword') || a === 'getInquiries' || a === 'clinicAdminList' || a === 'getNotice' ? ADMIN_URL : API_URL;
 /* (2026-11-12) 여러 명이 같은 순간에 몰려 서버가 잠깐 못 받았을 때(5xx · 연결 끊김) — '읽기만 하는' 요청은 조금 뒤 두 번까지 다시 묻는다. 저장·제출·보내기는 다시 보내지 않는다(두 번 들어가면 안 된다). */
 const TM2_READ = /^(get|my)[A-Z]|^(bootstrap|appVersion|clinicConfig|clinicCounts|clinicCheckStudent|clinicForceInfo|clinicAdminList|classNoteScanInfo|adminStudents|adminGetItems|adminWeekAccess|adminBoard|adminVideoRequests|adminClassReport|adminAssignBoard|adminStudentReport|adminMonthBoard|adminClasses|adminRoster|adminNoteBoard|adminClassNoteBoard|adminTopicTree|adminLearnLinks|adminTopicPreview|adminPreviewNotice|adminSmsStatus|adminVersion)$/;
 const TM2_KEEP = {
@@ -8870,6 +8871,123 @@ function Tm2Roster({ toast, reload }) {
           h(Btn, { v: 'o', full: true, onClick: () => { if (!busy) setDlg(null); } }, "취소"),
           h(Btn, { full: true, busy: busy, onClick: run }, { edit: '저장', out: '퇴원 처리', move: '옮기기', back: '재등록' }[dlg.kind]))))));
 }
+/* (2026-12-27 대표님) 관리자 [종강 설문] — 종강 설문 결과. 화면을 열어 두면 20초마다 새 응답을 다시 받아 온다.
+   서술형 답은 이름 없이 모아서 보여 준다(설문 첫 화면 약속). 이름은 '전화 상담을 원합니다'를 고른 학부모만 보인다. */
+const TM2_SV_POLL = 20000;
+function tm2SvTime(iso) {
+  if (!iso) return '';
+  const t = new Date(Date.parse(iso) + 9 * 3600 * 1000).toISOString();
+  return t.slice(5, 7).replace(/^0/, '') + '/' + t.slice(8, 10).replace(/^0/, '') + ' ' + t.slice(11, 16);
+}
+function Tm2SvBar({ label, n, total, hi }) {
+  const h = React.createElement;
+  const p = total ? Math.round(n / total * 100) : 0;
+  return h("div", { style: { display: 'grid', gridTemplateColumns: 'minmax(96px, 38%) 1fr 64px', gap: 10, alignItems: 'center', fontSize: 13, margin: '5px 0' } },
+    h("div", { style: { color: 'var(--ink)', lineHeight: 1.4, wordBreak: 'keep-all' } }, label),
+    h("div", { style: { background: 'var(--line2)', borderRadius: 6, height: 14, overflow: 'hidden' } },
+      h("div", { style: { width: p + '%', height: '100%', background: hi ? 'var(--navy)' : 'var(--sky)', borderRadius: 6, transition: 'width .4s' } })),
+    h("div", { style: { textAlign: 'right', color: 'var(--sub)', fontVariantNumeric: 'tabular-nums' } }, n, "명 · ", p, "%"));
+}
+function Tm2SvQuestion({ q, list, no }) {
+  const h = React.createElement;
+  const got = list.filter(r => r.answers && r.answers[q.id] !== undefined && r.answers[q.id] !== null && r.answers[q.id] !== '');
+  const n = got.length;
+  let body;
+  if (q.type === 'scale') {
+    const cnt = [0, 0, 0, 0, 0];
+    got.forEach(r => { const v = Number(r.answers[q.id]); if (v >= 1 && v <= 5) cnt[v - 1]++; });
+    const avg = n ? Math.round(got.reduce((a, r) => a + Number(r.answers[q.id]), 0) / n * 10) / 10 : null;
+    const top = Math.max(...cnt);
+    body = h("div", null,
+      h("div", { style: { display: 'flex', alignItems: 'baseline', gap: 8, margin: '2px 0 8px' } },
+        h("span", { style: { fontSize: 26, fontWeight: 900, color: 'var(--navy)' } }, avg === null ? '–' : avg.toFixed(1)),
+        h("span", { style: { color: 'var(--sub)', fontSize: 13 } }, "/ 5점 평균")),
+      [5, 4, 3, 2, 1].map(v => h(Tm2SvBar, { key: v, label: v + '점' + (v === 5 ? ' (' + (q.hi || '') + ')' : v === 1 ? ' (' + (q.lo || '') + ')' : ''), n: cnt[v - 1], total: n, hi: cnt[v - 1] === top && top > 0 })));
+  } else if (q.type === 'choice' || q.type === 'multi') {
+    const cnt = {};
+    (q.opts || []).forEach(o => { cnt[o] = 0; });
+    got.forEach(r => { const v = r.answers[q.id]; (Array.isArray(v) ? v : [v]).forEach(x => { cnt[x] = (cnt[x] || 0) + 1; }); });
+    const top = Math.max(0, ...Object.values(cnt));
+    const consult = /상담/.test(q.title) ? got.filter(r => /원합니다/.test(String(r.answers[q.id]))).map(r => r.name) : [];
+    body = h("div", null,
+      Object.keys(cnt).map(o => h(Tm2SvBar, { key: o, label: o, n: cnt[o], total: n, hi: cnt[o] === top && top > 0 })),
+      consult.length > 0 && h("div", { style: { marginTop: 10, padding: '10px 12px', background: '#FFF5E6', borderRadius: 10, fontSize: 13, color: '#8A4B0B', lineHeight: 1.6 } },
+        h("b", null, "전화 상담을 원하신 학부모 (", consult.length, "명) : "), consult.join(', ')));
+  } else {
+    const txt = got.map(r => String(r.answers[q.id])).filter(t => t.trim()).reverse();
+    body = txt.length ? h("div", { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+      txt.map((t, i) => h("div", { key: i, style: { background: 'var(--soft)', border: '1px solid var(--line)', borderRadius: 10, padding: '9px 12px', fontSize: 13.5, lineHeight: 1.65, whiteSpace: 'pre-wrap', wordBreak: 'keep-all' } }, t)))
+      : h("div", { style: { color: 'var(--mute)', fontSize: 13 } }, "아직 적은 답이 없습니다.");
+  }
+  return h("div", { style: { padding: '14px 18px', borderTop: '1px solid var(--line)' } },
+    q.section && h("div", { style: { fontSize: 12, fontWeight: 800, color: 'var(--sky)', letterSpacing: '.04em', marginBottom: 6 } }, q.section),
+    h("div", { style: { display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start', marginBottom: 6 } },
+      h("div", { style: { fontWeight: 800, fontSize: 14.5, lineHeight: 1.5, wordBreak: 'keep-all' } }, no, ". ", q.title),
+      h("span", { className: "tag t-gy", style: { flex: '0 0 auto' } }, "응답 ", n, "명")),
+    body);
+}
+function AdmSurvey({ toast }) {
+  const h = React.createElement;
+  const [list, setList] = useState(null);
+  const [key, setKey] = useState('');
+  const [role, setRole] = useState('s');
+  const [d, setD] = useState(null);
+  const [at, setAt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const live = useRef(true);
+  const pull = useCallback(async (k, quiet) => {
+    if (!quiet) setBusy(true);
+    try {
+      const ls = await api('adminSurveyResults', {});
+      if (!live.current) return;
+      const L = ls && ls.list || [];
+      setList(L);
+      const kk = k || (L[0] && L[0].key) || '';
+      if (kk && kk !== key) setKey(kk);
+      if (kk) { const r = await api('adminSurveyResults', { key: kk }); if (live.current) setD(r); }
+      setAt(new Date());
+    } catch (e) { if (!quiet) toast(e.message, 'err'); }
+    if (!quiet) setBusy(false);
+  }, [key, toast]);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  useEffect(() => { pull(key, false); }, [key]);
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState !== 'hidden') pull(key, true); }, TM2_SV_POLL);
+    return () => clearInterval(t);
+  }, [key, pull]);
+  const cur = (list || []).find(x => x.key === key) || null;
+  const def = d && d.key === key ? d.def : null;
+  const R = def && def[role];
+  const resp = d && d.key === key ? (d.responses || []).filter(r => r.role === role) : [];
+  const closed = cur && !cur.active;
+  return h("div", null,
+    h("div", { className: "grid g3", style: { marginBottom: 14 } },
+      h("div", null,
+        h("div", { style: { fontSize: 12.5, color: 'var(--sub)', fontWeight: 700, marginBottom: 6 } }, "설문"),
+        h("select", { className: "inp", value: key, onChange: e => { setD(null); setKey(e.target.value); } },
+          (list || []).map(x => h("option", { key: x.key, value: x.key }, x.className, " · ", x.week, "회차 종강")))),
+      h("div", { style: { display: 'flex', alignItems: 'flex-end' } },
+        h(Btn, { v: "o", full: true, busy: busy, onClick: () => pull(key, false) }, h(Icon, { n: "refresh", s: 15 }), " 새로 고침")),
+      h("div", { style: { display: 'flex', alignItems: 'flex-end', fontSize: 12.5, color: 'var(--sub)', lineHeight: 1.6 } },
+        at ? "20초마다 새 응답을 자동으로 받아 옵니다 · 마지막 " + String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0') + ':' + String(at.getSeconds()).padStart(2, '0') : '')),
+    list && !list.length && h("div", { className: "card" }, h(Empty, null, "아직 연 종강 설문이 없습니다. 종강 회차 공지를 보내면 설문이 함께 열립니다.")),
+    cur && h("div", { className: "grid g3", style: { marginBottom: 14 } },
+      [['학생 응답', cur.students], ['학부모 응답', cur.parents]].map(([l, n]) => h("div", { key: l, className: "card pad-s" },
+        h("div", { style: { fontSize: 12.5, color: 'var(--sub)', fontWeight: 700 } }, l),
+        h("div", { style: { fontSize: 26, fontWeight: 900, color: 'var(--navy)', marginTop: 2 } }, n, h("span", { style: { fontSize: 14, color: 'var(--sub)', fontWeight: 700 } }, " / ", cur.enrolled, "명")))),
+      h("div", { className: "card pad-s" },
+        h("div", { style: { fontSize: 12.5, color: 'var(--sub)', fontWeight: 700 } }, "마감"),
+        h("div", { style: { fontSize: 15, fontWeight: 800, marginTop: 6 } }, closed ? h("span", { className: "tag t-gy" }, "마감됨") : h("span", { className: "tag t-ok" }, "받는 중"),
+          ' ', cur.closeAt ? tm2SvTime(new Date(Date.parse(cur.closeAt) - 60000).toISOString()).replace(/ 23:59$/, '') + '까지' : ''),
+        cur.lastAt && h("div", { style: { fontSize: 12, color: 'var(--sub)', marginTop: 6 } }, "마지막 응답 ", tm2SvTime(cur.lastAt)))),
+    cur && h("div", { style: { marginBottom: 14, maxWidth: 320 } }, h(Tabs, { items: [['s', '학생 (' + cur.students + ')'], ['p', '학부모 (' + cur.parents + ')']], value: role, onChange: setRole })),
+    cur && h("div", { className: "card" },
+      h("div", { className: "card-h" }, h("div", { className: "card-t" }, R ? (R.course || cur.className) : cur.className, " · ", role === 's' ? '학생' : '학부모', " 설문")),
+      !R ? h("div", { className: "pad", style: { color: 'var(--mute)', fontSize: 13 } }, "불러오는 중입니다…")
+        : !resp.length ? h("div", { className: "pad", style: { color: 'var(--mute)', fontSize: 13 } }, "아직 응답이 없습니다.")
+        : (R.qs || []).map((q, i) => h(Tm2SvQuestion, { key: q.id, q: q, list: resp, no: i + 1 }))),
+    cur && h("div", { style: { fontSize: 12, color: 'var(--mute)', marginTop: 10, lineHeight: 1.6 } }, "서술형 답은 설문 첫 화면에서 약속한 대로 이름 없이 모아서 보여 줍니다. 최근 응답이 위에 있습니다."));
+}
 function PageAdmin({
   boot,
   toast,
@@ -8878,7 +8996,7 @@ function PageAdmin({
 }) {
   const [tab, setTab] = useState('board');
   const classes = boot.classes || [];
-  const TABS = [['board', '제출 현황'], ['report', '학생 분석'], ['month', '월말 평가'], ['plan', '주차 계획'], ['notes', '오답노트'], ['topic', '질문 링크'], ['notice', '공지 문자'], ['entry', '대리 입력'], ['items', '문항'], ['video', '동영상·수업 노트'], ['students', '학생·반'], ['clinic', '클리닉'], ['inquiry', '문의']].concat(tm2GameOn() ? [['game', '학습 게임']] : []);
+  const TABS = [['board', '제출 현황'], ['report', '학생 분석'], ['month', '월말 평가'], ['plan', '주차 계획'], ['notes', '오답노트'], ['topic', '질문 링크'], ['notice', '공지 문자'], ['survey', '종강 설문'], ['entry', '대리 입력'], ['items', '문항'], ['video', '동영상·수업 노트'], ['students', '학생·반'], ['clinic', '클리닉'], ['inquiry', '문의']].concat(tm2GameOn() ? [['game', '학습 게임']] : []);
   return React.createElement("div", {
     className: "shell page"
   }, React.createElement(SectionHead, {
@@ -8923,6 +9041,8 @@ function PageAdmin({
   }), tab === 'notice' && React.createElement(AdmNotice, {
     classes: classes,
     maxSession: maxSession,
+    toast: toast
+  }), tab === 'survey' && React.createElement(AdmSurvey, {
     toast: toast
   }), tab === 'entry' && React.createElement(AdmEntry, {
     classes: classes,
