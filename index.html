@@ -1784,6 +1784,15 @@ function gameRead(action, data, n = 2) {
 }
 const gameAdm = (action, data) => gameApi(action, Object.assign({ token: ADM_TOKEN }, data || {}));
 const gameWho = user => ({ name: user.name, sPhone: user.sPhone, sCode: STU_CODE, sClass: STU_CLASS });
+/* (2026-12-28 대표님) 관리자는 다섯 게임의 모든 단원 · 세트 · OX 를 언제든 해 볼 수 있다. 기록은 남기지 않는다.
+   단원은 서버(adminInit · adminSet, 관리자 로그인 확인)가 모두 열어서 주고, 세트 순서 잠금은 게임에 들어 있는 ALL 값을 켜서 푼다 (play 파일은 그대로) */
+const tm2AdmIntro = {};
+const tm2GameAdmin = g => ({
+  init: () => gameAdm('adminInit', { game: g }).then(d => Object.assign(d, { memo: { intro: !!tm2AdmIntro[g] } })),
+  loadSet: key => gameAdm('adminSet', { game: g, key: key }).then(r => r.html),
+  save: ev => { if (ev && ev.kind === 'memo' && ev.intro) tm2AdmIntro[g] = true; return Promise.resolve({}); }
+});
+const tm2GameAll = html => html.replace(',ALL=false,', ',ALL=true,');
 let tm2GameKitP = null;
 function tm2GameKit() {
   if (!tm2GameKitP) tm2GameKitP = new Promise((ok, no) => {
@@ -1806,11 +1815,12 @@ function GameStage({ view, user, onClose, toast }) {
     const y = window.scrollY, prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const out = () => { if (live) done.current(); };
+    const adm = !!(user && user.role === 'admin');
     const who = user ? gameWho(user) : {};
     const g = view.g.game;
     Promise.all([tm2GameKit(), tm2GameFile('game/' + (view.play ? 'play/' : 'intro/') + g + '.html')]).then(([kit, html]) => {
       if (!live) return;
-      h = view.play ? kit.play({
+      h = view.play ? kit.play(adm ? Object.assign({ mount: box.current, html: tm2GameAll(html), exit: out }, tm2GameAdmin(g)) : {
         mount: box.current,
         html: html,
         init: () => gameApi('init', Object.assign({}, who, { game: g })),
@@ -1834,6 +1844,7 @@ function GameStage({ view, user, onClose, toast }) {
 }
 function PageGames({ user, toast }) {
   const stu = !!(user && user.role === 'student');
+  const adm = !!(user && user.role === 'admin');
   const [base, setBase] = useState(null);
   const [mine, setMine] = useState(null);
   const [err, setErr] = useState('');
@@ -1851,13 +1862,13 @@ function PageGames({ user, toast }) {
   return h("div", { className: "shell page" }, h(SectionHead, {
     label: "Game",
     title: "학습 게임",
-    desc: stu ? '듣고 있는 과목의 게임을 할 수 있습니다. 단원은 수업에 맞춰 열립니다.' : '과목마다 게임이 하나씩 있습니다. 설명은 누구나 볼 수 있고, 게임은 수강생이 로그인하면 시작할 수 있습니다.'
+    desc: adm ? '관리자는 모든 게임의 모든 단원을 바로 할 수 있습니다. 기록은 저장되지 않습니다. 학생에게 여는 것은 ADMIN 의 「학습 게임」에서 합니다.' : stu ? '듣고 있는 과목의 게임을 할 수 있습니다. 단원은 수업에 맞춰 열립니다.' : '과목마다 게임이 하나씩 있습니다. 설명은 누구나 볼 수 있고, 게임은 수강생이 로그인하면 시작할 수 있습니다.'
   }), err && h("div", { className: "card pad-s", style: { marginBottom: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 } },
     h("span", { style: { fontSize: 13.5 } }, "목록을 불러오지 못했습니다. ", err), h(Btn, { v: "o", size: "s", onClick: load }, "다시 불러오기")),
   wait && h(Loading, null),
   !wait && base && h("div", { className: "grid g3", id: "tm2-games", style: { marginTop: 20 } }, base.map(g => {
     const m = got && got.list ? got.list.find(x => x.game === g.game) : null;
-    const can = !!(m && m.can === true);
+    const can = adm || !!(m && m.can === true);
     const note = !stu ? '수강생 로그인 후 시작' : got && !got.list ? '잠시 뒤 다시 들어와 주세요' : g.subject + ' 수강생 전용';
     return h("button", {
       key: g.game,
@@ -1874,7 +1885,7 @@ function PageGames({ user, toast }) {
       h("span", null, h("span", { className: 'tag ' + (can ? 't-sk' : 't-gy') }, g.subject)),
       h("span", { style: { fontSize: 18, fontWeight: 900, letterSpacing: '-.02em' } }, g.title),
       h("span", { style: { fontSize: 13, color: 'var(--sub)', wordBreak: 'keep-all', flex: 1 } }, g.line),
-      h("span", { style: { fontSize: 12.5, fontWeight: 700, color: can ? 'var(--navy)' : 'var(--sub)' } }, can ? '열린 단원 ' + m.open + ' / ' + m.units : note),
+      h("span", { style: { fontSize: 12.5, fontWeight: 700, color: can ? 'var(--navy)' : 'var(--sub)' } }, adm ? '관리자 · ' + g.units + '단원 모두 열림' : can ? '열린 단원 ' + m.open + ' / ' + m.units : note),
       h("span", { className: 'btn btn-s btn-full ' + (can ? 'btn-p' : 'btn-o'), style: { marginTop: 4 } }, can ? '게임하기' : h(React.Fragment, null, h(Icon, { n: "lock", s: 14 }), " 설명 보기"))));
   })), view && h(GameStage, { view: view, user: user, toast: toast, onClose: () => { setView(null); if (view.play) load(); } }));
 }
@@ -9924,7 +9935,8 @@ function App() {
   if (!boot) return React.createElement(Loading, null);
   const maxSession = boot.maxSession || 16;
   const isAdm = !!(user && user.role === 'admin');
-  const navPub = tm2GameOn() ? [['games', '학습 게임']].concat(NAV_PUBLIC) : NAV_PUBLIC;
+  /* (2026-12-28 대표님) 「학습 게임」은 「동영상 수업」 바로 다음 */
+  const navPub = tm2GameOn() ? NAV_PUBLIC.flatMap(x => x[0] === 'video' ? [x, ['games', '학습 게임']] : [x]) : NAV_PUBLIC;
   const navItems = (user && user.role === 'student' ? NAV_STUDENT.concat(navPub) : navPub).filter(function (x) {
     return !LEARN_PAGES[x[0]] || isAdm;
   });
