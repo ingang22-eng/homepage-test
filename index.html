@@ -182,7 +182,7 @@ const ADMIN_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/admin';
 const MANAGE_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/manage';
 const SURVEY_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/survey-admin';   /* (2026-12-27) 관리자 [종강 설문] 결과 — 읽기만 하는 서버 함수 */   /* 2.0 — 관리자가 고치는 서버 함수 (명단 관리) */
 const TM2_MANAGE = ['adminWatchBoard', 'addStudent', 'adminRoster', 'adminWithdrawStudent', 'adminRestoreStudent', 'adminMoveStudent', 'adminUpdateStudent', 'adminNoteBoard', 'adminClassNoteBoard', 'adminTopicTree', 'adminLearnLinks', 'adminTopicPreview', 'adminSetWeekAccess', 'adminSetWeekPlan', 'adminSetComment', 'adminSetMonthComment', 'adminSetNotice', 'adminSetClassConfig', 'saveVideoLink', 'adminCloseVideoRequest', 'adminReopenVideoRequest', 'adminSetClassNotePublish', 'adminSubmitAssign', 'adminSubmitDaily', 'adminDeleteItems', 'adminRequestClassNote', 'adminClassNoteScan', 'adminClearSubmission'];
-const tm2Url = a => a === 'adminSurveyResults' ? SURVEY_URL : TM2_MANAGE.indexOf(a) >= 0 ? MANAGE_URL : (/^admin/.test(a) && a !== 'adminLogin' && a !== 'adminSetPassword') || a === 'getInquiries' || a === 'clinicAdminList' || a === 'getNotice' ? ADMIN_URL : API_URL;
+const tm2Url = a => a === 'adminSurveyResults' || a === 'adminSurveyConsult' ? SURVEY_URL : TM2_MANAGE.indexOf(a) >= 0 ? MANAGE_URL : (/^admin/.test(a) && a !== 'adminLogin' && a !== 'adminSetPassword') || a === 'getInquiries' || a === 'clinicAdminList' || a === 'getNotice' ? ADMIN_URL : API_URL;
 /* (2026-11-12) 여러 명이 같은 순간에 몰려 서버가 잠깐 못 받았을 때(5xx · 연결 끊김) — '읽기만 하는' 요청은 조금 뒤 두 번까지 다시 묻는다. 저장·제출·보내기는 다시 보내지 않는다(두 번 들어가면 안 된다). */
 const TM2_READ = /^(get|my)[A-Z]|^(bootstrap|appVersion|clinicConfig|clinicCounts|clinicCheckStudent|clinicForceInfo|clinicAdminList|classNoteScanInfo|adminStudents|adminGetItems|adminWeekAccess|adminBoard|adminVideoRequests|adminClassReport|adminAssignBoard|adminStudentReport|adminMonthBoard|adminClasses|adminRoster|adminNoteBoard|adminClassNoteBoard|adminTopicTree|adminLearnLinks|adminTopicPreview|adminPreviewNotice|adminSmsStatus|adminVersion)$/;
 const TM2_KEEP = {
@@ -8926,6 +8926,80 @@ function Tm2SvQuestion({ q, list, no }) {
       h("span", { className: "tag t-gy", style: { flex: '0 0 auto' } }, "응답 ", n, "명")),
     body);
 }
+
+/* (2026-12-28 대표님) 겨울 수강 여부(학생·학부모 답을 이름으로 묶음)와 상담 요청(상담 완료 표시) */
+function tm2SvFind(qs, re) { return (qs || []).find(q => re.test(String(q.title || ''))) || null; }
+function Tm2SvWinter({ def, resp }) {
+  const h = React.createElement;
+  const by = {};
+  ['s', 'p'].forEach(role => {
+    const qs = def && def[role] && def[role].qs || [];
+    const q1 = tm2SvFind(qs, /이어서 들으실/), q2 = tm2SvFind(qs, /어떤 수업을 수강/);
+    if (!q1) return;
+    resp.filter(r => r.role === role).forEach(r => {
+      const a = r.answers || {}, o = by[r.name] = by[r.name] || { name: r.name };
+      o[role] = { yes: a[q1.id] || '', subj: q2 && a[q2.id] ? String(a[q2.id]) : '' };
+    });
+  });
+  const rows = Object.values(by).map(o => {
+    const ans = [o.s, o.p].filter(Boolean);
+    const yes = ans.some(x => x.yes === '예'), no = ans.some(x => x.yes === '아니요');
+    const subj = Array.from(new Set(ans.filter(x => x.yes === '예' && x.subj).map(x => x.subj)));
+    return Object.assign(o, { go: yes ? 'y' : no ? 'n' : '', diff: yes && no, subj });
+  }).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  if (!rows.length) return null;
+  const cell = x => x ? h("span", null, h("span", { className: "tag " + (x.yes === '예' ? 't-ok' : x.yes === '아니요' ? 't-no' : 't-gy') }, x.yes || '–')) : h("span", { style: { color: 'var(--mute)', fontSize: 12.5 } }, "응답 전");
+  const part = (go, title, tag) => {
+    const L = rows.filter(r => r.go === go);
+    return h("div", { style: { marginTop: 4 } },
+      h("div", { style: { padding: '12px 18px 6px', fontWeight: 800, fontSize: 14 } }, h("span", { className: "tag " + tag }, title), ' ', L.length, "명"),
+      L.length ? h("div", { className: "tw" }, h("table", null,
+        h("thead", null, h("tr", null, h("th", { className: "l" }, "학생"), h("th", { className: "l" }, "수강 과목"), h("th", null, "학생 답"), h("th", null, "학부모 답"))),
+        h("tbody", null, L.map(r => h("tr", { key: r.name },
+          h("td", { className: "l" }, h("b", null, r.name), r.diff ? h("span", { className: "tag t-wa", style: { marginLeft: 6 } }, "학생·학부모 답 다름") : null),
+          h("td", { className: "l", style: { fontSize: 13, lineHeight: 1.5 } }, r.subj.length ? r.subj.join(' / ') : (go === 'y' ? '–' : '')),
+          h("td", null, cell(r.s)), h("td", null, cell(r.p)))))))
+        : h("div", { style: { padding: '0 18px 12px', color: 'var(--mute)', fontSize: 13 } }, "없습니다."));
+  };
+  const subjCnt = {};
+  rows.filter(r => r.go === 'y').forEach(r => r.subj.forEach(x => { subjCnt[x] = (subjCnt[x] || 0) + 1; }));
+  return h("div", { className: "card", style: { marginBottom: 14 } },
+    h("div", { className: "card-h" }, h("div", { className: "card-t" }, "겨울방학(1-2월) 수강 여부 · 학생·학부모 답 모음")),
+    Object.keys(subjCnt).length > 0 && h("div", { style: { padding: '4px 18px 0', display: 'flex', flexWrap: 'wrap', gap: 6 } },
+      Object.keys(subjCnt).map(k => h("span", { key: k, className: "tag t-sk" }, k, " · ", subjCnt[k], "명"))),
+    part('y', '다시 수강', 't-ok'), part('n', '수강 안 함', 't-no'),
+    h("div", { style: { padding: '6px 18px 14px', fontSize: 12, color: 'var(--mute)', lineHeight: 1.6 } }, "학생이나 학부모 중 한 명이라도 '예'라고 하면 다시 수강으로 묶었습니다. 둘의 답이 다르면 노란 표시가 붙습니다."));
+}
+function Tm2SvConsult({ svKey, def, resp, consults, onSet, toast }) {
+  const h = React.createElement;
+  const [busy, setBusy] = useState('');
+  const q = (def && def.p && def.p.qs || []).find(x => x.type === 'choice' && /상담/.test(String(x.title || '')) && (x.opts || []).some(o => /원합니다/.test(o))) || null;
+  if (!q) return null;
+  const L = resp.filter(r => r.role === 'p' && /원합니다/.test(String((r.answers || {})[q.id] || '')))
+    .map(r => ({ name: r.name, at: r.at, done: !!(consults && consults[r.name] && consults[r.name].done), doneAt: consults && consults[r.name] ? consults[r.name].at : '' }))
+    .sort((a, b) => (a.done - b.done) || a.name.localeCompare(b.name, 'ko'));
+  const set = async (name, done) => {
+    if (busy) return;
+    setBusy(name);
+    try { const r = await api('adminSurveyConsult', { key: svKey, name, done }); onSet(r.consults || {}); toast(name + (done ? ' 상담 완료로 바꿨습니다.' : ' 상담 전으로 되돌렸습니다.'), 'ok'); }
+    catch (e) { toast(e.message, 'err'); }
+    setBusy('');
+  };
+  const left = L.filter(x => !x.done).length;
+  return h("div", { className: "card", style: { marginBottom: 14 } },
+    h("div", { className: "card-h" }, h("div", { className: "card-t" }, "상담 요청 · ", L.length, "명", L.length ? h("span", { style: { fontWeight: 600, color: 'var(--sub)', fontSize: 13 } }, " (상담 전 ", left, "명)") : null)),
+    L.length ? h("div", { className: "tw" }, h("table", null,
+      h("thead", null, h("tr", null, h("th", { className: "l" }, "학생 (학부모 요청)"), h("th", null, "요청"), h("th", null, "상태"), h("th", null, ""))),
+      h("tbody", null, L.map(r => h("tr", { key: r.name },
+        h("td", { className: "l" }, h("b", null, r.name), " 학부모"),
+        h("td", { style: { fontSize: 12.5, color: 'var(--sub)' } }, tm2SvTime(r.at)),
+        h("td", null, r.done ? h("span", { className: "tag t-ok" }, "상담 완료") : h("span", { className: "tag t-wa" }, "상담 전"),
+          r.done && r.doneAt ? h("div", { style: { fontSize: 11.5, color: 'var(--mute)', marginTop: 3 } }, tm2SvTime(r.doneAt)) : null),
+        h("td", null, r.done
+          ? h(Btn, { size: "s", v: "o", busy: busy === r.name, onClick: () => set(r.name, false) }, "되돌리기")
+          : h(Btn, { size: "s", busy: busy === r.name, onClick: () => set(r.name, true) }, "상담 완료"))))))) 
+      : h("div", { className: "pad", style: { color: 'var(--mute)', fontSize: 13 } }, "상담을 원한다고 한 학부모가 아직 없습니다."));
+}
 function AdmSurvey({ toast }) {
   const h = React.createElement;
   const [list, setList] = useState(null);
@@ -8980,6 +9054,8 @@ function AdmSurvey({ toast }) {
         h("div", { style: { fontSize: 15, fontWeight: 800, marginTop: 6 } }, closed ? h("span", { className: "tag t-gy" }, "마감됨") : h("span", { className: "tag t-ok" }, "받는 중"),
           ' ', cur.closeAt ? tm2SvTime(new Date(Date.parse(cur.closeAt) - 60000).toISOString()).replace(/ 23:59$/, '') + '까지' : ''),
         cur.lastAt && h("div", { style: { fontSize: 12, color: 'var(--sub)', marginTop: 6 } }, "마지막 응답 ", tm2SvTime(cur.lastAt)))),
+    cur && def && h(Tm2SvConsult, { svKey: key, def: def, resp: d.responses || [], consults: d.consults || {}, onSet: c => setD(Object.assign({}, d, { consults: c })), toast: toast }),
+    cur && def && h(Tm2SvWinter, { def: def, resp: d.responses || [] }),
     cur && h("div", { style: { marginBottom: 14, maxWidth: 320 } }, h(Tabs, { items: [['s', '학생 (' + cur.students + ')'], ['p', '학부모 (' + cur.parents + ')']], value: role, onChange: setRole })),
     cur && h("div", { className: "card" },
       h("div", { className: "card-h" }, h("div", { className: "card-t" }, R ? (R.course || cur.className) : cur.className, " · ", role === 's' ? '학생' : '학부모', " 설문")),
