@@ -8970,6 +8970,29 @@ function Tm2SvWinter({ def, resp }) {
     part('y', '다시 수강', 't-ok'), part('n', '수강 안 함', 't-no'),
     h("div", { style: { padding: '6px 18px 14px', fontSize: 12, color: 'var(--mute)', lineHeight: 1.6 } }, "학생이나 학부모 중 한 명이라도 '예'라고 하면 다시 수강으로 묶었습니다. 둘의 답이 다르면 노란 표시가 붙습니다."));
 }
+function Tm2SvMissing({ roster, resp }) {
+  const h = React.createElement;
+  if (!roster || !roster.length) return null;
+  const did = { s: new Set(), p: new Set() };
+  resp.forEach(r => { if (did[r.role]) did[r.role].add(r.name); });
+  const rows = Array.from(new Set(roster)).map(n => ({ name: n, s: did.s.has(n), p: did.p.has(n) })).filter(r => !r.s || !r.p)
+    .sort((a, b) => ((a.s || a.p) - (b.s || b.p)) || a.name.localeCompare(b.name, 'ko'));
+  const ns = rows.filter(r => !r.s).length, np = rows.filter(r => !r.p).length;
+  const mark = ok => h("span", { className: "tag " + (ok ? 't-ok' : 't-no') }, ok ? '응답' : '미응답');
+  const grp = (title, L) => L.length ? h("div", { style: { marginTop: 4 } },
+    h("div", { style: { padding: '12px 18px 6px', fontWeight: 800, fontSize: 14 } }, title, ' ', L.length, "명"),
+    h("div", { className: "tw" }, h("table", null,
+      h("thead", null, h("tr", null, h("th", { className: "l" }, "학생"), h("th", null, "학생"), h("th", null, "학부모"))),
+      h("tbody", null, L.map(r => h("tr", { key: r.name }, h("td", { className: "l" }, h("b", null, r.name)), h("td", null, mark(r.s)), h("td", null, mark(r.p)))))))) : null;
+  return h("div", { className: "card", style: { marginBottom: 14 } },
+    h("div", { className: "card-h" }, h("div", { className: "card-t" }, "미응답 · 학생 ", ns, "명 · 학부모 ", np, "명")),
+    rows.length ? [
+      h("div", { key: 'b' }, grp('둘 다 미응답', rows.filter(r => !r.s && !r.p))),
+      h("div", { key: 's' }, grp('학생만 미응답', rows.filter(r => !r.s && r.p))),
+      h("div", { key: 'p' }, grp('학부모만 미응답', rows.filter(r => r.s && !r.p)))]
+      : h("div", { style: { padding: '0 18px 14px', color: 'var(--mute)', fontSize: 13 } }, "모두 응답했습니다."),
+    h("div", { style: { padding: '6px 18px 14px', fontSize: 12, color: 'var(--mute)', lineHeight: 1.6 } }, "지금 수강 중인 학생 명단 기준입니다. 퇴원한 학생은 빠집니다."));
+}
 function Tm2SvConsult({ svKey, def, resp, consults, onSet, toast }) {
   const h = React.createElement;
   const [busy, setBusy] = useState('');
@@ -9056,6 +9079,7 @@ function AdmSurvey({ toast }) {
         cur.lastAt && h("div", { style: { fontSize: 12, color: 'var(--sub)', marginTop: 6 } }, "마지막 응답 ", tm2SvTime(cur.lastAt)))),
     cur && def && h(Tm2SvConsult, { svKey: key, def: def, resp: d.responses || [], consults: d.consults || {}, onSet: c => setD(Object.assign({}, d, { consults: c })), toast: toast }),
     cur && def && h(Tm2SvWinter, { def: def, resp: d.responses || [] }),
+    cur && def && h(Tm2SvMissing, { roster: d.roster || [], resp: d.responses || [] }),
     cur && h("div", { style: { marginBottom: 14, maxWidth: 320 } }, h(Tabs, { items: [['s', '학생 (' + cur.students + ')'], ['p', '학부모 (' + cur.parents + ')']], value: role, onChange: setRole })),
     cur && h("div", { className: "card" },
       h("div", { className: "card-h" }, h("div", { className: "card-t" }, R ? (R.course || cur.className) : cur.className, " · ", role === 's' ? '학생' : '학부모', " 설문")),
