@@ -181,6 +181,13 @@ const API_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/api';   /
 const ADMIN_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/admin';   /* 2.0 — 관리자 화면이 부르는 서버 함수 */
 const MANAGE_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/manage';
 const SURVEY_URL = 'https://rdxbheyraubmqkuzejcj.supabase.co/functions/v1/survey-admin';   /* (2026-12-27) 관리자 [종강 설문] 결과 — 읽기만 하는 서버 함수 */   /* 2.0 — 관리자가 고치는 서버 함수 (명단 관리) */
+/* (2026-12-30 대표님) 과제물·데일리테스트 제출 화면은 1회차가 아니라 "그날 회차"(수업 날짜표에서 오늘까지 지난 가장 늦은 회차)로 먼저 띄운다. 실패하면 1회차. */
+const WEEKNOW_URL = API_URL.replace(/\/api$/, '/week-now');
+function tm2WeekNow(cls) {
+  if (!cls) return Promise.resolve(1);
+  return fetch(WEEKNOW_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({ className: String(cls) }) })
+    .then(r => r.json()).then(p => p && p.success && p.data && Number(p.data.week) >= 1 ? Number(p.data.week) : 1).catch(() => 1);
+}
 const TM2_MANAGE = ['adminWatchBoard', 'addStudent', 'adminRoster', 'adminWithdrawStudent', 'adminRestoreStudent', 'adminMoveStudent', 'adminUpdateStudent', 'adminNoteBoard', 'adminClassNoteBoard', 'adminTopicTree', 'adminLearnLinks', 'adminTopicPreview', 'adminSetWeekAccess', 'adminSetWeekPlan', 'adminSetComment', 'adminSetMonthComment', 'adminSetNotice', 'adminSetClassConfig', 'saveVideoLink', 'adminCloseVideoRequest', 'adminReopenVideoRequest', 'adminSetClassNotePublish', 'adminSubmitAssign', 'adminSubmitDaily', 'adminDeleteItems', 'adminRequestClassNote', 'adminClassNoteScan', 'adminClearSubmission'];
 const tm2Url = a => a === 'adminSurveyResults' || a === 'adminSurveyConsult' ? SURVEY_URL : TM2_MANAGE.indexOf(a) >= 0 ? MANAGE_URL : (/^admin/.test(a) && a !== 'adminLogin' && a !== 'adminSetPassword') || a === 'getInquiries' || a === 'clinicAdminList' || a === 'getNotice' ? ADMIN_URL : API_URL;
 /* (2026-11-12) 여러 명이 같은 순간에 몰려 서버가 잠깐 못 받았을 때(5xx · 연결 끊김) — '읽기만 하는' 요청은 조금 뒤 두 번까지 다시 묻는다. 저장·제출·보내기는 다시 보내지 않는다(두 번 들어가면 안 된다). */
@@ -2284,7 +2291,13 @@ function PageAssignment({
   go,
   maxSession
 }) {
-  const [week, setWeek] = useState(arg && arg.week ? arg.week : 1);
+  const [week, setWeek] = useState(arg && arg.week ? arg.week : 0);
+  useEffect(() => {
+    if (week) return;
+    let on = true;
+    tm2WeekNow(user && user.className).then(w => { if (on) setWeek(Math.min(Math.max(1, w), maxSession || w)); });
+    return () => { on = false; };
+  }, []);
   const [form, setForm] = useState(null);
   const [err, setErr] = useState('');
   const [marks, setMarks] = useState({});
@@ -2297,6 +2310,7 @@ function PageAssignment({
     setMarks({});
     setSkip({});
     setDone(null);
+    if (!week) return;
     api('getAssignmentForm', {
       name: user.name,
       sPhone: user.sPhone,
@@ -2726,7 +2740,13 @@ function PageDailyTest({
   go,
   maxSession
 }) {
-  const [week, setWeek] = useState(arg && arg.week ? arg.week : 1);
+  const [week, setWeek] = useState(arg && arg.week ? arg.week : 0);
+  useEffect(() => {
+    if (week) return;
+    let on = true;
+    tm2WeekNow(user && user.className).then(w => { if (on) setWeek(Math.min(Math.max(1, w), maxSession || w)); });
+    return () => { on = false; };
+  }, []);
   const [tkind, setTkind] = useState(arg && arg.kind ? arg.kind : '');
   const [form, setForm] = useState(null);
   const [err, setErr] = useState('');
@@ -2738,6 +2758,7 @@ function PageDailyTest({
     setErr('');
     setAns({});
     setDone(null);
+    if (!week) return;
     api('getDailyTestForm', {
       name: user.name,
       sPhone: user.sPhone,
