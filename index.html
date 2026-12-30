@@ -60,6 +60,18 @@ const tm2ClassCmp = (a, b) => {
   const x = tm2ClassRank(a), y = tm2ClassRank(b);
   return x[0] - y[0] || x[1] - y[1] || (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
 };
+/* (2026-12-30 대표님) 종강 반 — 관리자 반 선택에서 맨 뒤로, 이름 뒤에 (종강), 숨길 날(서울) 다음 날부터 관리자 화면에서 안 보이게. 반 이름(값)은 그대로 */
+const TM2_ENDED = { '시대인재 예비고1 개정 통합과학(일6)': '2027-01-10' };
+const tm2AdminClasses = list => {
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  const live = [], ended = [];
+  (list || []).forEach(c => {
+    const hide = TM2_ENDED[String(c.className || '').trim()];
+    if (!hide) live.push(c);
+    else if (today <= hide) ended.push(Object.assign({}, c, { label: c.className + ' (종강)' }));
+  });
+  return live.concat(ended);
+};
 const tm2SortBoot = b => b && Array.isArray(b.classes) ? Object.assign({}, b, { classes: b.classes.slice().sort((p, q) => tm2ClassCmp(p.className, q.className)) }) : b;
 const TM2_CLINIC_MENU = [{ name: '시대인재' }, { name: '미래탐구' }, { name: '메가스터디 러셀', open: TM2_CLINIC_OPEN, branches: [['메가스터디 러셀 원주', '원주 · 월요일'], ['메가스터디 러셀 대전', '대전 · 수요일']] }, { name: '압구정 지니어스', open: TM2_CLINIC_OPEN }, { name: '수만휘', open: TM2_CLINIC_OPEN }];
 const TM2_CLINIC_ACADEMIES = ['시대인재', '미래탐구', '메가스터디 러셀 원주', '메가스터디 러셀 대전', '압구정 지니어스', '수만휘'];
@@ -4000,7 +4012,7 @@ function ClassPick({
   label = '반',
   extra
 }) {
-  const opts = (extra || []).concat((classes || []).map(c => [c.className, c.className]));
+  const opts = (extra || []).concat((classes || []).map(c => [c.className, c.label || c.className]));
   return React.createElement(Field, {
     label: label
   }, React.createElement(Sel, {
@@ -9116,7 +9128,7 @@ function PageAdmin({
   maxSession
 }) {
   const [tab, setTab] = useState('board');
-  const classes = boot.classes || [];
+  const classes = useMemo(() => tm2AdminClasses(boot.classes || []), [boot.classes]);
   const TABS = [['board', '제출 현황'], ['report', '학생 분석'], ['month', '월말 평가'], ['plan', '주차 계획'], ['notes', '오답노트'], ['topic', '질문 링크'], ['notice', '공지 문자'], ['survey', '종강 설문'], ['entry', '대리 입력'], ['items', '문항'], ['video', '동영상·수업 노트'], ['students', '학생·반'], ['clinic', '클리닉'], ['inquiry', '문의']].concat(tm2GameOn() ? [['game', '학습 게임']] : []);
   return React.createElement("div", {
     className: "shell page"
