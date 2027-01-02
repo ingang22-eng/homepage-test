@@ -4195,6 +4195,7 @@ function AdmBoard({
   const [kind, setKind] = useState('과제물');
   const [d, setD] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [codes] = useStuCodes();
   const load = useCallback(() => {
     if (!cls) return;
     setBusy(true);
@@ -4273,9 +4274,10 @@ function AdmBoard({
     }, React.createElement("td", {
       className: "l",
       style: {
-        fontWeight: 700
+        fontWeight: 700,
+        whiteSpace: 'nowrap'
       }
-    }, s.name), (s.cells || []).map((c, i) => React.createElement("td", {
+    }, s.name, React.createElement(StuCodeTag, { code: stuCodeIn(codes, cls, s.name) })), (s.cells || []).map((c, i) => React.createElement("td", {
       className: "c",
       key: i,
       title: c.ok ? c.score + '점 · ' + String(c.at).slice(0, 10) : '미제출'
@@ -6302,11 +6304,13 @@ function WeekAccess({
 function useStuCodes() {
   const [m, setM] = useState(null);
   const load = useCallback(() => {
-    api('stuCodes').then(l => { const o = {}; (l || []).forEach(x => { o[String(x.name).trim() + '|' + normPhone(x.phone)] = String(x.code || ''); }); setM(o); }).catch(() => setM({}));
+    api('stuCodes').then(l => { const o = {}; (l || []).forEach(x => { o[String(x.name).trim() + '|' + normPhone(x.phone)] = String(x.code || ''); (Array.isArray(x.classes) ? x.classes : []).forEach(c => { o['@' + String(c).trim() + '|' + String(x.name).trim()] = String(x.code || ''); }); }); setM(o); }).catch(() => setM({}));
   }, []);
   useEffect(load, [load]);
   return [m, load];
 }
+/* (2027-01-02) 반 이름 + 학생 이름으로 코드 찾기 — [제출 현황] 표처럼 전화번호가 없는 곳 */
+const stuCodeIn = (m, cls, name) => m ? (m['@' + String(cls || '').trim() + '|' + String(name || '').trim()] || '') : '';
 const stuCodeOf = (m, name, phone) => m ? (m[String(name || '').trim() + '|' + normPhone(phone)] || '') : '';
 function StuCodeTag({ code }) {
   return code ? React.createElement("span", { className: "tag t-sk mono tm2-code", title: "수강생 코드", style: { marginLeft: 6, fontSize: 11.5, letterSpacing: '.04em' } }, code) : null;
